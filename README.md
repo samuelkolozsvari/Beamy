@@ -24,6 +24,8 @@ Download the installer for your system from the [latest release](https://github.
 - **Effects** for colour lamps are on Design: Rainbow, Colour fade, Pulse, Wave, Chase, Sparkle and Fire. They are saved with the scene.
 - **Copy settings** and **Paste settings** move a look between lamps of the same type. They are also in the right-click menu of a lamp.
 
+Beamy keeps the computer awake while it is open. Closing the lid of a laptop still puts it to sleep.
+
 Open and save projects under **Settings**. Changes are saved by themselves. `examples/Small stage.beamy` is a project to try.
 
 ## Web control and Companion

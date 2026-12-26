@@ -88,6 +88,18 @@ struct App {
     naming: Option<(u32, bool)>,
 }
 
+/// A sleeping Mac would leave the stage without control in the middle of a show. macOS also
+/// slows down apps that are hidden or behind the lock screen, which makes fades stutter.
+#[cfg(target_os = "macos")]
+fn keep_awake() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let options = NSActivityOptions::UserInitiated | NSActivityOptions::LatencyCritical;
+    let reason = NSString::from_str("Controlling the lamps");
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, &reason);
+    // It lasts as long as this value, so it is kept until the app closes.
+    std::mem::forget(activity);
+}
+
 /// A sleeping PC would leave the stage without control in the middle of a show.
 #[cfg(windows)]
 fn keep_awake() {
@@ -102,7 +114,7 @@ fn keep_awake() {
 }
 
 fn main() -> eframe::Result {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     keep_awake();
     let file = std::env::args_os().nth(1).map(PathBuf::from).or_else(last_project);
     let file = file.unwrap_or_else(|| settings_dir().join("My show.beamy"));
