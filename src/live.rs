@@ -1,14 +1,14 @@
-use crate::show::Show;
-use eframe::egui::{self, Sense, Stroke, StrokeKind, Vec2, vec2};
+use crate::show::{BUTTON, Scene, Show};
+use eframe::egui::{self, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, vec2};
 
-/// Size of one cell. The button inside is a bit smaller, which leaves a gap.
-const CELL: Vec2 = vec2(164.0, 76.0);
-const GAP: f32 = 8.0;
+/// Buttons move in steps of this many points.
+const STEP: f32 = 20.0;
+const SIZE: Vec2 = vec2(BUTTON.0 as f32 * STEP, BUTTON.1 as f32 * STEP);
 
 pub fn show(ui: &mut egui::Ui, show: &mut Show, arranging: &mut bool, naming: &mut Option<(u32, bool)>) {
     ui.horizontal(|ui| {
         ui.weak(if *arranging {
-            "Drag the scenes where you want them."
+            "Joined scenes take turns: only one is on. Leave a gap to run them together."
         } else {
             "Click a scene to turn it on or off. Right-click for more."
         });
@@ -36,21 +36,19 @@ fn canvas(
     naming: &mut Option<(u32, bool)>,
     visible: Vec2,
 ) {
-    let mut columns = show.scenes.iter().map(|s| s.cell.0 + 1).max().unwrap_or(0);
-    let mut rows = show.scenes.iter().map(|s| s.cell.1 + 1).max().unwrap_or(0);
+    // The far corner of the last button, and space to drag to while arranging.
+    let end = show.scenes.iter().fold(Vec2::ZERO, |end, s| end.max(corner(s) + SIZE));
+    let size = if arranging { end.max(visible) + SIZE } else { end };
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    let button = |place: Vec2| Rect::from_min_size(area.min + place, SIZE);
     if arranging {
-        columns = columns.max((visible.x / CELL.x).ceil() as usize) + 1;
-        rows = rows.max((visible.y / CELL.y).ceil() as usize) + 1;
-    }
-    let (area, _) = ui.allocate_exact_size(vec2(columns as f32, rows as f32) * CELL, Sense::hover());
-    let cell_rect = |(column, row): (usize, usize)| {
-        let min = area.min + vec2(column as f32, row as f32) * CELL;
-        egui::Rect::from_min_size(min, CELL - Vec2::splat(GAP))
-    };
-    if arranging {
-        for cell in (0..rows).flat_map(|row| (0..columns).map(move |column| (column, row))) {
-            let stroke = Stroke::new(1.0, crate::CONTROL);
-            ui.painter().rect_stroke(cell_rect(cell), 10.0, stroke, StrokeKind::Inside);
+        let view = area.intersect(ui.clip_rect());
+        let steps = |from: f32, to: f32| (from / STEP).ceil() as usize..=(to / STEP) as usize;
+        for y in steps(view.top() - area.top(), view.bottom() - area.top()) {
+            for x in steps(view.left() - area.left(), view.right() - area.left()) {
+                let dot = area.min + vec2(x as f32, y as f32) * STEP;
+                ui.painter().rect_filled(Rect::from_center_size(dot, Vec2::splat(2.0)), 0.0, crate::CONTROL);
+            }
         }
     }
 
@@ -58,7 +56,7 @@ fn canvas(
     let mut menus = Vec::new();
     let mut dragged = None;
     for scene in &show.scenes {
-        let rect = cell_rect(scene.cell);
+        let rect = button(corner(scene));
         let sense = if arranging { Sense::click_and_drag() } else { Sense::click() };
         let response = ui.interact(rect, ui.make_persistent_id(("scene", scene.id)), sense);
         menus.push((scene.id, response.clone()));
@@ -70,22 +68,27 @@ fn canvas(
             Some(pointer) if response.dragged() || response.drag_stopped() => {
                 dragged = Some((scene, response, pointer));
             }
-            _ => crate::paint_scene(ui, show, scene, rect, &response),
+            // A thin line stays visible between joined buttons.
+            _ => crate::paint_scene(ui, show, scene, rect.shrink(1.0), corners(show, scene), &response),
         }
     }
 
     let mut moved = None;
     if let Some((scene, response, pointer)) = dragged {
-        // Only cells the user can see, so a scene never lands out of sight.
-        let target = area.intersect(ui.clip_rect()).shrink(1.0).clamp(pointer) - area.min;
-        let target = ((target.x / CELL.x) as usize, (target.y / CELL.y) as usize);
-        let rect = egui::Rect::from_center_size(pointer, CELL - Vec2::splat(GAP));
-        let stroke = Stroke::new(3.0, crate::YELLOW);
-        ui.painter().rect_stroke(cell_rect(target), 10.0, stroke, StrokeKind::Outside);
-        crate::paint_scene(ui, show, scene, rect, &response);
+        // Only what the user can see, so a scene never lands out of sight.
+        let view = area.intersect(ui.clip_rect());
+        let wanted = view.clamp(pointer - SIZE / 2.0) - area.min;
+        let place = show.free_place(scene.id, (wanted.x / STEP, wanted.y / STEP));
+        let mut target = scene.clone();
+        target.place = place;
+        let joins = show.scenes.iter().any(|s| s.id != scene.id && s.touches(&target));
+        let stroke = Stroke::new(3.0, if joins { crate::YELLOW } else { crate::TEXT });
+        let rect = Rect::from_center_size(pointer, SIZE);
+        crate::paint_scene(ui, show, scene, rect, CornerRadius::same(10), &response);
+        ui.painter().rect_stroke(button(corner(&target)), 10.0, stroke, StrokeKind::Inside);
         // Escape also stops a drag, but then no mouse button is released and nothing moves.
         if response.drag_stopped() && ui.input(|i| i.pointer.any_released()) {
-            moved = Some((scene.id, scene.cell, target));
+            moved = Some((scene.id, place));
         }
     }
 
@@ -95,13 +98,29 @@ fn canvas(
     if let Some(id) = clicked {
         show.toggle_scene(id);
     }
-    if let Some((id, from, to)) = moved {
-        for scene in &mut show.scenes {
-            if scene.id == id {
-                scene.cell = to;
-            } else if scene.cell == to {
-                scene.cell = from;
-            }
-        }
+    if let Some((id, place)) = moved
+        && let Some(scene) = show.scene_mut(id)
+    {
+        scene.place = place;
+    }
+}
+
+fn corner(scene: &Scene) -> Vec2 {
+    vec2(scene.place.0 as f32, scene.place.1 as f32) * STEP
+}
+
+/// Round, except where another button is joined.
+fn corners(show: &Show, scene: &Scene) -> CornerRadius {
+    let rect = |s: &Scene| Rect::from_min_size(Pos2::ZERO + corner(s), SIZE);
+    let own = rect(scene);
+    let radius = |point: Pos2| {
+        let joined = show.scenes.iter().any(|s| s.touches(scene) && rect(s).contains(point));
+        if joined { 0 } else { 10 }
+    };
+    CornerRadius {
+        nw: radius(own.left_top()),
+        ne: radius(own.right_top()),
+        sw: radius(own.left_bottom()),
+        se: radius(own.right_bottom()),
     }
 }

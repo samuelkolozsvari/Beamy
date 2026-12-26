@@ -201,12 +201,14 @@ mod tests {
     use crate::show::Role;
     use std::collections::BTreeSet;
 
-    /// Scenes 1 and 2 share the only lamp, and 2 is on.
+    /// Scenes 1 and 2 are joined, and 2 is on.
     fn show() -> Show {
         let mut show = Show::default();
         show.add_lamp("A".into(), 1, vec![Role::Dimmer]);
         show.save_scene(&BTreeSet::new());
         show.save_scene(&BTreeSet::new());
+        show.scene_mut(2).unwrap().place = (crate::show::BUTTON.0, 0);
+        show.play_scene(2);
         show
     }
 

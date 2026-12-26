@@ -2,10 +2,19 @@
 
 use crate::effect::{Effect, Kind};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const DMX_CHANNELS: usize = 512;
+
+/// Size of a scene button on the Live tab, in steps of its grid.
+pub const BUTTON: (usize, usize) = (8, 3);
+pub const NORMAL_PRIORITY: u8 = 5;
+
+fn normal_priority() -> u8 {
+    NORMAL_PRIORITY
+}
 
 /// What one DMX channel of a lamp does.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -258,8 +267,15 @@ pub struct Scene {
     pub name: String,
     /// Only the lamps this scene controls.
     pub looks: BTreeMap<u32, Look>,
-    /// Column and row of its button on the Live tab.
-    pub cell: (usize, usize),
+    /// Top left corner of its button on the Live tab, in grid steps.
+    #[serde(default)]
+    pub place: (usize, usize),
+    /// Column and row in projects from before 1.1, where buttons could not touch.
+    #[serde(default, rename = "cell", skip_serializing)]
+    old_cell: Option<(usize, usize)>,
+    /// Of the scenes that are on, a lamp shows the one with the highest number.
+    #[serde(default = "normal_priority")]
+    pub priority: u8,
     /// Its own fade time. `None` uses the one of the show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fade_seconds: Option<f32>,
@@ -268,6 +284,19 @@ pub struct Scene {
     /// Counts up with every start, so the latest scene is known.
     #[serde(skip)]
     started: u64,
+}
+
+impl Scene {
+    /// Whether the buttons share a part of an edge. A corner is not enough.
+    pub fn touches(&self, other: &Scene) -> bool {
+        let ((x, y), (ox, oy)) = (self.place, other.place);
+        let (dx, dy) = (x.abs_diff(ox), y.abs_diff(oy));
+        (dx == BUTTON.0 && dy < BUTTON.1) || (dy == BUTTON.1 && dx < BUTTON.0)
+    }
+}
+
+fn overlap(a: (usize, usize), b: (usize, usize)) -> bool {
+    a.0.abs_diff(b.0) < BUTTON.0 && a.1.abs_diff(b.1) < BUTTON.1
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -400,11 +429,26 @@ impl Show {
             .filter(|l| lamps.is_empty() || lamps.contains(&l.id))
             .map(|l| (l.id, l.design().clone()))
             .collect();
-        let cell = (0..)
-            .flat_map(|row| (0..5).map(move |column| (column, row)))
-            .find(|cell| self.scenes.iter().all(|s| s.cell != *cell))
+        // One step of space on every side, so a new scene never joins a group by itself.
+        let place = (0..)
+            .flat_map(|row| (0..5).map(move |column| (column * (BUTTON.0 + 1), row * (BUTTON.1 + 1))))
+            .find(|(x, y)| {
+                self.scenes.iter().all(|s| {
+                    x.abs_diff(s.place.0) > BUTTON.0 || y.abs_diff(s.place.1) > BUTTON.1
+                })
+            })
             .expect("rows never run out");
-        self.scenes.push(Scene { id, name: format!("Scene {id}"), looks, cell, fade_seconds: None, on: false, started: 0 });
+        self.scenes.push(Scene {
+            id,
+            name: format!("Scene {id}"),
+            looks,
+            place,
+            old_cell: None,
+            priority: NORMAL_PRIORITY,
+            fade_seconds: None,
+            on: false,
+            started: 0,
+        });
         self.mark_designed(id);
         id
     }
@@ -436,32 +480,86 @@ impl Show {
         self.scenes.retain(|s| s.id != id);
     }
 
-    /// The scene a lamp shows: of those that are on, the one with the fewest lamps, then the
-    /// latest. So a scene for one lamp sits on top of a scene for the whole stage.
+    /// The scene a lamp shows: of those that are on, the one with the highest priority, then with
+    /// the fewest lamps, then the latest.
     fn top_scene(&self, lamp: u32) -> Option<&Scene> {
         let on = self.scenes.iter().filter(|s| s.on && s.looks.contains_key(&lamp));
-        on.min_by_key(|s| (s.looks.len(), std::cmp::Reverse(s.started)))
+        on.min_by_key(|s| (Reverse(s.priority), s.looks.len(), Reverse(s.started)))
     }
 
-    /// Turns one scene on. It replaces scenes for exactly the same lamps, others stay on.
-    fn mark_on(&mut self, id: u32) {
+    /// The scenes whose buttons are joined to this one, directly or through others.
+    fn group(&self, id: u32) -> BTreeSet<u32> {
+        let mut group = BTreeSet::from([id]);
+        loop {
+            let joined = |s: &&Scene| self.scenes.iter().any(|o| group.contains(&o.id) && o.touches(s));
+            let more: Vec<u32> =
+                self.scenes.iter().filter(|s| !group.contains(&s.id)).filter(joined).map(|s| s.id).collect();
+            if more.is_empty() {
+                return group;
+            }
+            group.extend(more);
+        }
+    }
+
+    /// The free place closest to the wanted one, for a button that is being moved.
+    pub fn free_place(&self, id: u32, (x, y): (f32, f32)) -> (usize, usize) {
+        let others: Vec<_> = self.scenes.iter().filter(|s| s.id != id).map(|s| s.place).collect();
+        // Past the last button everything is free, so this always finds a place.
+        let end = |wanted: f32, places: &mut dyn Iterator<Item = usize>, size: usize| {
+            places.max().unwrap_or(0).max(wanted.max(0.0) as usize) + size + 1
+        };
+        let columns = end(x, &mut others.iter().map(|p| p.0), BUTTON.0);
+        let rows = end(y, &mut others.iter().map(|p| p.1), BUTTON.1);
+        // Measured in buttons, so it goes to the side where the least of it is covered.
+        let distance = |p: &(usize, usize)| {
+            let (dx, dy) = (p.0 as f32 - x, p.1 as f32 - y);
+            (dx / BUTTON.0 as f32).powi(2) + (dy / BUTTON.1 as f32).powi(2)
+        };
+        (0..=rows)
+            .flat_map(|row| (0..=columns).map(move |column| (column, row)))
+            .filter(|place| others.iter().all(|o| !overlap(*place, *o)))
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .expect("there is space after the last button")
+    }
+
+    /// Gives scenes of older projects a place with space around it. Neighbours for exactly the
+    /// same lamps are joined, because they replaced each other before too.
+    fn place_old_scenes(&mut self) {
+        self.scenes.sort_by_key(|s| s.old_cell.map(|(column, row)| (row, column)));
+        for i in 0..self.scenes.len() {
+            let Some((column, row)) = self.scenes[i].old_cell else { continue };
+            let left = i.checked_sub(1).map(|i| &self.scenes[i]).filter(|left| {
+                left.old_cell.is_some_and(|(c, r)| (c + 1, r) == (column, row))
+                    && left.looks.keys().eq(self.scenes[i].looks.keys())
+            });
+            let x = left.map_or(column * (BUTTON.0 + 1), |left| left.place.0 + BUTTON.0);
+            self.scenes[i].place = (x, row * (BUTTON.1 + 1));
+        }
+        self.scenes.iter_mut().for_each(|s| s.old_cell = None);
+        self.scenes.sort_by_key(|s| s.id);
+    }
+
+    /// Turns one scene on and the others of its group off. Returns the lamps this concerns.
+    fn mark_on(&mut self, id: u32) -> BTreeSet<u32> {
         let latest = self.scenes.iter().map(|s| s.started).max().unwrap_or(0);
-        let Some(i) = self.scenes.iter().position(|s| s.id == id) else { return };
-        let lamps: BTreeSet<u32> = self.scenes[i].looks.keys().copied().collect();
-        for scene in &mut self.scenes {
-            if scene.looks.keys().eq(&lamps) {
-                scene.on = false;
+        let group = self.group(id);
+        let mut lamps = BTreeSet::new();
+        for scene in self.scenes.iter_mut().filter(|s| group.contains(&s.id)) {
+            if scene.on || scene.id == id {
+                lamps.extend(scene.looks.keys().copied());
+            }
+            scene.on = scene.id == id;
+            if scene.on {
+                scene.started = latest + 1;
             }
         }
-        self.scenes[i].on = true;
-        self.scenes[i].started = latest + 1;
+        lamps
     }
 
-    /// Fades the lamps of this scene to whatever is on top for them now.
-    fn show_top_scenes(&mut self, id: u32, restart: bool) {
+    /// Fades these lamps to whatever is on top for them, now that this scene went on or off.
+    fn show_top_scenes(&mut self, id: u32, lamps: &BTreeSet<u32>, restart: bool) {
         let Some(changed) = self.scene(id) else { return };
         let seconds = changed.fade_seconds.unwrap_or(self.fade_seconds);
-        let lamps: Vec<u32> = changed.looks.keys().copied().collect();
         // Lamps that already show a scene give its phase to those joining, so effects stay in step.
         let running: BTreeMap<u32, f32> = self
             .lamps
@@ -540,15 +638,24 @@ impl Show {
     }
 
     pub fn play_scene(&mut self, id: u32) {
-        self.mark_on(id);
-        self.show_top_scenes(id, true);
+        let lamps = self.mark_on(id);
+        self.show_top_scenes(id, &lamps, true);
     }
 
     /// Fades its lamps to the scene below, or to dark.
     pub fn stop_scene(&mut self, id: u32) {
         let Some(scene) = self.scenes.iter_mut().find(|s| s.id == id && s.on) else { return };
         scene.on = false;
-        self.show_top_scenes(id, false);
+        let lamps = scene.looks.keys().copied().collect();
+        self.show_top_scenes(id, &lamps, false);
+    }
+
+    /// Lamps that this changes fade to their new top scene at once.
+    pub fn set_priority(&mut self, id: u32, priority: u8) {
+        let Some(scene) = self.scene_mut(id).filter(|s| s.priority != priority) else { return };
+        scene.priority = priority;
+        let lamps = scene.looks.keys().copied().collect();
+        self.show_top_scenes(id, &lamps, false);
     }
 
     pub fn toggle_scene(&mut self, id: u32) {
@@ -587,7 +694,13 @@ impl Show {
 
     pub fn read(path: &Path) -> Result<Show, String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+        Show::parse(&bytes)
+    }
+
+    fn parse(json: &[u8]) -> Result<Show, String> {
+        let mut show: Show = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+        show.place_old_scenes();
+        Ok(show)
     }
 
     /// Returns the saved show, plus a message for the user when it could not be read.
@@ -779,12 +892,16 @@ mod tests {
             let on: Vec<u32> = show.scenes.iter().filter(|s| s.on).map(|s| s.id).collect();
             (show.render()[0], show.render()[1], on)
         };
+        let place = |show: &mut Show, id, place| show.scene_mut(id).unwrap().place = place;
+        place(&mut show, dim, (0, 0));
+        place(&mut show, stage, (8, 0));
+        place(&mut show, one, (17, 0));
         // The order does not matter.
         assert_eq!(play(&mut show, stage).2, [stage]);
         assert_eq!(play(&mut show, one), (255, 102, vec![stage, one]));
         assert_eq!(play(&mut show, stage), (255, 0, vec![one]));
         assert_eq!(play(&mut show, stage), (255, 102, vec![stage, one]));
-        // Scenes for the same lamps replace each other below the small one.
+        // Joined scenes replace each other below the small one.
         assert_eq!(play(&mut show, dim), (255, 51, vec![dim, one]));
         // Turning the small one off shows the one below again.
         assert_eq!(play(&mut show, one), (51, 51, vec![dim]));
@@ -799,6 +916,99 @@ mod tests {
 
         show.remove_scene(one);
         assert_eq!(show.save_scene(&BTreeSet::new()), one + 1);
+    }
+
+    #[test]
+    fn joined_scenes_take_turns_and_open_ones_run_together() {
+        let mut show = show_with(1, &[Dimmer]);
+        show.add_lamp("B".into(), 2, vec![Dimmer]);
+        show.add_lamp("C".into(), 3, vec![Dimmer]);
+        show.fade_seconds = 0.0;
+        show.lamps.iter_mut().for_each(|l| l.set_brightness(1.0));
+        let ids: Vec<u32> = show.lamps.iter().map(|l| l.id).collect();
+        let scenes: Vec<u32> = ids.iter().map(|id| show.save_scene(&[*id].into())).collect();
+        let play = |show: &mut Show, scene: usize| {
+            show.play_scene(scenes[scene]);
+            show.tick(0.0);
+            show.render()[..3].to_vec()
+        };
+        // New scenes have space around them.
+        play(&mut show, 0);
+        play(&mut show, 1);
+        assert_eq!(play(&mut show, 2), [255, 255, 255]);
+        // In a chain the ends cancel each other too, and lamps only the other one used go dark.
+        for (scene, place) in show.scenes.iter_mut().zip([(0, 0), (8, 0), (10, 3)]) {
+            scene.place = place;
+        }
+        assert_eq!(play(&mut show, 0), [255, 0, 0]);
+        assert_eq!(play(&mut show, 2), [0, 0, 255]);
+        // Corners do not join.
+        show.scenes[2].place = (16, 3);
+        assert_eq!(play(&mut show, 1), [0, 255, 255]);
+    }
+
+    #[test]
+    fn higher_priority_wins_and_the_other_waits_below() {
+        let mut show = show_with(1, &[Dimmer]);
+        show.fade_seconds = 0.0;
+        show.lamps[0].set_brightness(0.2);
+        let low = show.save_scene(&BTreeSet::new());
+        show.lamps[0].set_brightness(1.0);
+        let high = show.save_scene(&BTreeSet::new());
+        show.scene_mut(high).unwrap().priority = NORMAL_PRIORITY + 1;
+        show.play_scene(high);
+        show.play_scene(low);
+        show.tick(0.0);
+        assert_eq!(show.render()[0], 255);
+        assert!(show.scenes.iter().all(|s| s.on));
+        show.set_priority(low, 9);
+        show.tick(0.0);
+        assert_eq!(show.render()[0], 51);
+        show.set_priority(low, 1);
+        show.tick(0.0);
+        assert_eq!(show.render()[0], 255);
+        show.stop_scene(high);
+        show.tick(0.0);
+        assert_eq!(show.render()[0], 51);
+    }
+
+    #[test]
+    fn moved_buttons_never_overlap() {
+        let mut show = show_with(1, &[Dimmer]);
+        let a = show.save_scene(&BTreeSet::new());
+        let b = show.save_scene(&BTreeSet::new());
+        assert_eq!(show.scene(b).unwrap().place, (9, 0));
+        // Dropped onto the right part of another button, it joins that side.
+        assert_eq!(show.free_place(b, (6.0, 0.2)), (8, 0));
+        assert_eq!(show.free_place(b, (1.0, 2.0)), (1, 3));
+        assert_eq!(show.free_place(b, (5.0, 0.2)), (8, 0));
+        assert_eq!(show.free_place(b, (30.4, 7.6)), (30, 8));
+        assert_eq!(show.free_place(a, (-5.0, -5.0)), (0, 0));
+    }
+
+    #[test]
+    fn old_projects_get_space_and_only_twins_are_joined() {
+        let mut show = show_with(1, &[Dimmer]);
+        let a = show.lamps[0].id;
+        show.add_lamp("B".into(), 2, vec![Dimmer]);
+        for lamps in [vec![], vec![], vec![a], vec![a]] {
+            show.save_scene(&lamps.into_iter().collect());
+        }
+        let mut json: serde_json::Value = serde_json::from_slice(&show.to_json()).unwrap();
+        let cells = [(1, 0), (0, 0), (2, 0), (2, 1)];
+        for (scene, cell) in json["scenes"].as_array_mut().unwrap().iter_mut().zip(cells) {
+            let scene = scene.as_object_mut().unwrap();
+            scene.remove("place");
+            scene.remove("priority");
+            scene.insert("cell".into(), serde_json::json!(cell));
+        }
+        let show = Show::parse(json.to_string().as_bytes()).unwrap();
+        let places: Vec<_> = show.scenes.iter().map(|s| s.place).collect();
+        assert_eq!(places, [(8, 0), (0, 0), (18, 0), (18, 4)]);
+        assert_eq!(show.group(1), [1, 2].into());
+        assert_eq!(show.scenes[0].priority, NORMAL_PRIORITY);
+        let again = Show::parse(&show.to_json()).unwrap();
+        assert!(again.scenes.iter().map(|s| s.place).eq(places));
     }
 
     #[test]
@@ -856,7 +1066,7 @@ mod tests {
 
     #[test]
     fn example_project_loads_with_the_right_patch() {
-        let mut show: Show = serde_json::from_str(include_str!("../examples/Small stage.beamy")).unwrap();
+        let mut show = Show::parse(include_bytes!("../examples/Small stage.beamy")).unwrap();
         let patch: Vec<_> = show.lamps.iter().map(|l| (l.address, l.last_channel())).collect();
         assert_eq!(
             patch,

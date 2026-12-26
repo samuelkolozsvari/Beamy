@@ -12,7 +12,7 @@ mod theme;
 use eframe::egui::{self, Color32, Sense, Stroke, StrokeKind, vec2};
 use effect::Kind;
 use output::{Shared, Status};
-use show::{DMX_CHANNELS, Lamp, Look, Role, Scene, Show};
+use show::{DMX_CHANNELS, Lamp, Look, NORMAL_PRIORITY, Role, Scene, Show};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -455,7 +455,7 @@ fn copy_address(ui: &mut egui::Ui, show: &Show, path: &str) {
 fn scene_menu(ui: &mut egui::Ui, show: &mut Show, id: u32, naming: &mut Option<(u32, bool)>) {
     copy_address(ui, show, &format!("/scene/{id}/toggle"));
     ui.separator();
-    if ui.button("Name and fade...").clicked() {
+    if ui.button("Edit scene...").clicked() {
         *naming = Some((id, false));
     }
     if ui.button("Replace with current look").clicked() {
@@ -802,7 +802,7 @@ impl App {
                 for id in ids {
                     let (rect, tile) = ui.allocate_exact_size(vec2(150.0, 68.0), Sense::click());
                     if let Some(scene) = show.scene(id) {
-                        paint_scene(ui, show, scene, rect, &tile);
+                        paint_scene(ui, show, scene, rect, egui::CornerRadius::same(10), &tile);
                     }
                     if tile.clicked() {
                         show.design_scene(id);
@@ -822,6 +822,7 @@ impl App {
         let mut done = false;
         let show_fade = show.fade_seconds;
         let Some(scene) = show.scene_mut(*id) else { return };
+        let (id, mut priority) = (*id, scene.priority);
         modal("scene name").show(ctx, |ui| {
             ui.heading("Scene");
             ui.weak("Name");
@@ -849,8 +850,17 @@ impl App {
                 "Uses the Fade on the left."
             });
             ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let label = ui.label("Priority");
+                let value = egui::DragValue::new(&mut priority).range(1..=9).speed(0.05);
+                ui.add(value).labelled_by(label.id).on_hover_text("Drag, or click to type");
+                ui.weak("1 is low, 9 is high");
+            });
+            ui.weak("Lamps in several scenes show the highest one.");
+            ui.add_space(6.0);
             done = ui.add(primary("Done")).clicked() || enter;
         });
+        show.set_priority(id, priority);
         if done {
             self.naming = None;
         }
@@ -1003,23 +1013,37 @@ fn lamp_chip(ui: &mut egui::Ui, lamp: &Lamp, number: &str, selected: bool) -> eg
 }
 
 /// Draws a scene button into `rect`: name, and one colour per lamp below it. Light when on.
-fn paint_scene(ui: &egui::Ui, show: &Show, scene: &Scene, rect: egui::Rect, response: &egui::Response) {
+fn paint_scene(
+    ui: &egui::Ui,
+    show: &Show,
+    scene: &Scene,
+    rect: egui::Rect,
+    corners: egui::CornerRadius,
+    response: &egui::Response,
+) {
     let (fill, text) = match scene.on {
         true => (ON, TEXT),
         false if response.hovered() || response.has_focus() => (HOVER, TEXT),
         false => (CONTROL, TEXT),
     };
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, 10.0, fill);
+    painter.rect_filled(rect, corners, fill);
     if scene.on && response.has_focus() {
-        painter.rect_stroke(rect, 10.0, (2.0, GREEN), StrokeKind::Inside);
+        painter.rect_stroke(rect, corners, (2.0, GREEN), StrokeKind::Inside);
     }
     let font = egui::FontId::proportional(15.0);
     let mut name_area = rect;
+    let mut details = Vec::new();
+    if scene.priority != NORMAL_PRIORITY {
+        details.push(format!("P{}", scene.priority));
+    }
     if let Some(seconds) = scene.fade_seconds {
+        details.push(format!("{seconds:.1} s"));
+    }
+    if !details.is_empty() {
         let at = rect.right_top() + vec2(-12.0, 13.0);
         let small = egui::FontId::proportional(12.0);
-        let shown = painter.text(at, egui::Align2::RIGHT_TOP, format!("{seconds:.1} s"), small, text);
+        let shown = painter.text(at, egui::Align2::RIGHT_TOP, details.join("  "), small, text);
         name_area.max.x = shown.left() - 6.0;
     }
     painter.with_clip_rect(name_area.intersect(painter.clip_rect())).text(
