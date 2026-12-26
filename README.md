@@ -15,8 +15,9 @@ Download the installer for your system from the [latest release](https://github.
 
 1. **Patch:** add your lamps at the DMX address shown on each lamp. Drag a lamp to move it.
 2. **Design:** select lamps, pick a colour and brightness, and save the look as a scene. A scene controls only the lamps that were selected.
-3. **Live:** click a scene to turn it on, and again to turn it off. "Arrange" lets you move the buttons.
+3. **Live:** click a scene to turn it on, and again to turn it off. "Arrange" lets you move the buttons. Several scenes can be on at once. When two use the same lamp, it shows the scene with fewer lamps, so a scene for one lamp sits on top of a scene for the whole stage. Scenes for exactly the same lamps replace each other.
 
+- **Fade:** the time on the left counts for all scenes. Right-click a scene and choose "Name and fade..." to give it its own.
 - **Live mode** (top left on Design and Live) keeps your design work off the lamps. You can still make, load and save scenes on Design. The lamps only show what you play on Live, on your phone or with Companion.
 - **Effects** for colour lamps are on Design: Rainbow, Colour fade, Pulse, Wave, Chase, Sparkle and Fire. They are saved with the scene.
 - **Copy settings** and **Paste settings** move a look between lamps of the same type. They are also in the right-click menu of a lamp.

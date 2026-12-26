@@ -455,7 +455,7 @@ fn copy_address(ui: &mut egui::Ui, show: &Show, path: &str) {
 fn scene_menu(ui: &mut egui::Ui, show: &mut Show, id: u32, naming: &mut Option<(u32, bool)>) {
     copy_address(ui, show, &format!("/scene/{id}/toggle"));
     ui.separator();
-    if ui.button("Rename").clicked() {
+    if ui.button("Name and fade...").clicked() {
         *naming = Some((id, false));
     }
     if ui.button("Replace with current look").clicked() {
@@ -819,16 +819,36 @@ impl App {
 
     fn name_window(&mut self, ctx: &egui::Context, show: &mut Show) {
         let Some((id, focused)) = &mut self.naming else { return };
-        let Some(scene) = show.scene_mut(*id) else { return };
         let mut done = false;
+        let show_fade = show.fade_seconds;
+        let Some(scene) = show.scene_mut(*id) else { return };
         modal("scene name").show(ctx, |ui| {
-            ui.heading("Scene name");
+            ui.heading("Scene");
+            ui.weak("Name");
             let field = ui.text_edit_singleline(&mut scene.name);
             if !*focused {
                 field.request_focus();
                 *focused = true;
             }
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let mut own = scene.fade_seconds.is_some();
+                if ui.checkbox(&mut own, "Own fade").changed() {
+                    scene.fade_seconds = own.then_some(show_fade);
+                }
+                let mut seconds = scene.fade_seconds.unwrap_or(show_fade);
+                let value = egui::DragValue::new(&mut seconds).range(0.0..=60.0).speed(0.05).fixed_decimals(1).suffix(" s");
+                if ui.add_enabled(own, value).on_hover_text("Drag, or click to type").changed() {
+                    scene.fade_seconds = Some(seconds);
+                }
+            });
+            ui.weak(if scene.fade_seconds.is_some() {
+                "Used when this scene turns on and off."
+            } else {
+                "Uses the Fade on the left."
+            });
+            ui.add_space(6.0);
             done = ui.add(primary("Done")).clicked() || enter;
         });
         if done {
@@ -995,7 +1015,20 @@ fn paint_scene(ui: &egui::Ui, show: &Show, scene: &Scene, rect: egui::Rect, resp
         painter.rect_stroke(rect, 10.0, (2.0, GREEN), StrokeKind::Inside);
     }
     let font = egui::FontId::proportional(15.0);
-    painter.text(rect.min + vec2(12.0, 11.0), egui::Align2::LEFT_TOP, &scene.name, font, text);
+    let mut name_area = rect;
+    if let Some(seconds) = scene.fade_seconds {
+        let at = rect.right_top() + vec2(-12.0, 13.0);
+        let small = egui::FontId::proportional(12.0);
+        let shown = painter.text(at, egui::Align2::RIGHT_TOP, format!("{seconds:.1} s"), small, text);
+        name_area.max.x = shown.left() - 6.0;
+    }
+    painter.with_clip_rect(name_area.intersect(painter.clip_rect())).text(
+        rect.min + vec2(12.0, 11.0),
+        egui::Align2::LEFT_TOP,
+        &scene.name,
+        font,
+        text,
+    );
 
     let colours: Vec<Color32> = show
         .lamps

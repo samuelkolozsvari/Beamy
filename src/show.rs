@@ -113,6 +113,9 @@ pub struct Lamp {
     draft: Option<Look>,
     #[serde(skip)]
     draft_phase: f32,
+    /// The scene it shows. `None` after a change by hand.
+    #[serde(skip)]
+    source: Option<u32>,
 }
 
 impl Lamp {
@@ -257,8 +260,14 @@ pub struct Scene {
     pub looks: BTreeMap<u32, Look>,
     /// Column and row of its button on the Live tab.
     pub cell: (usize, usize),
+    /// Its own fade time. `None` uses the one of the show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_seconds: Option<f32>,
     #[serde(skip)]
     pub on: bool,
+    /// Counts up with every start, so the latest scene is known.
+    #[serde(skip)]
+    started: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -324,6 +333,7 @@ impl Show {
             phase: 0.0,
             draft: None,
             draft_phase: 0.0,
+            source: None,
         };
         // Colour is ready, so raising brightness is enough to see the lamp.
         lamp.set_only(&[Role::Red, Role::Green, Role::Blue, Role::White, Role::CoolWhite, Role::WarmWhite]);
@@ -394,7 +404,7 @@ impl Show {
             .flat_map(|row| (0..5).map(move |column| (column, row)))
             .find(|cell| self.scenes.iter().all(|s| s.cell != *cell))
             .expect("rows never run out");
-        self.scenes.push(Scene { id, name: format!("Scene {id}"), looks, cell, on: false });
+        self.scenes.push(Scene { id, name: format!("Scene {id}"), looks, cell, fade_seconds: None, on: false, started: 0 });
         self.mark_designed(id);
         id
     }
@@ -413,8 +423,12 @@ impl Show {
 
     /// The scene now equals the design, which the lamps show only outside live mode.
     fn mark_designed(&mut self, id: u32) {
-        if !self.live_mode {
-            self.mark_on(id);
+        if self.live_mode {
+            return;
+        }
+        self.mark_on(id);
+        for i in 0..self.lamps.len() {
+            self.lamps[i].source = self.top_scene(self.lamps[i].id).map(|s| s.id);
         }
     }
 
@@ -422,12 +436,58 @@ impl Show {
         self.scenes.retain(|s| s.id != id);
     }
 
-    /// Turns one scene on and every scene that shares a lamp with it off.
+    /// The scene a lamp shows: of those that are on, the one with the fewest lamps, then the
+    /// latest. So a scene for one lamp sits on top of a scene for the whole stage.
+    fn top_scene(&self, lamp: u32) -> Option<&Scene> {
+        let on = self.scenes.iter().filter(|s| s.on && s.looks.contains_key(&lamp));
+        on.min_by_key(|s| (s.looks.len(), std::cmp::Reverse(s.started)))
+    }
+
+    /// Turns one scene on. It replaces scenes for exactly the same lamps, others stay on.
     fn mark_on(&mut self, id: u32) {
-        let Some(lamps) = self.scene(id).map(|s| s.looks.keys().copied().collect()) else { return };
-        self.mark_edited(&lamps);
-        if let Some(scene) = self.scene_mut(id) {
-            scene.on = true;
+        let latest = self.scenes.iter().map(|s| s.started).max().unwrap_or(0);
+        let Some(i) = self.scenes.iter().position(|s| s.id == id) else { return };
+        let lamps: BTreeSet<u32> = self.scenes[i].looks.keys().copied().collect();
+        for scene in &mut self.scenes {
+            if scene.looks.keys().eq(&lamps) {
+                scene.on = false;
+            }
+        }
+        self.scenes[i].on = true;
+        self.scenes[i].started = latest + 1;
+    }
+
+    /// Fades the lamps of this scene to whatever is on top for them now.
+    fn show_top_scenes(&mut self, id: u32, restart: bool) {
+        let Some(changed) = self.scene(id) else { return };
+        let seconds = changed.fade_seconds.unwrap_or(self.fade_seconds);
+        let lamps: Vec<u32> = changed.looks.keys().copied().collect();
+        // Lamps that already show a scene give its phase to those joining, so effects stay in step.
+        let running: BTreeMap<u32, f32> = self
+            .lamps
+            .iter()
+            .filter_map(|l| Some((l.source?, l.phase)))
+            .filter(|(source, _)| !restart || *source != id)
+            .collect();
+        for i in 0..self.lamps.len() {
+            let lamp = &self.lamps[i];
+            if !lamps.contains(&lamp.id) {
+                continue;
+            }
+            let top = self.top_scene(lamp.id).map(|s| (s.id, s.looks[&lamp.id].clone()));
+            let source = top.as_ref().map(|(id, _)| *id);
+            if source == lamp.source && !(restart && source == Some(id)) {
+                continue;
+            }
+            let lamp = &mut self.lamps[i];
+            lamp.source = source;
+            match top {
+                Some((id, look)) => {
+                    lamp.fade_to(look, seconds);
+                    lamp.phase = running.get(&id).copied().unwrap_or(0.0);
+                }
+                None => lamp.fade_to(Look { brightness: 0.0, ..lamp.look.clone() }, seconds),
+            }
         }
     }
 
@@ -440,10 +500,13 @@ impl Show {
 
     /// Opens a scene on the Design tab. Outside live mode that also plays it.
     pub fn design_scene(&mut self, id: u32) {
+        let Some(scene) = self.scene(id) else { return };
         if !self.live_mode {
+            // Nothing may sit on top, or saving the scene again would store the wrong looks.
+            self.mark_edited(&scene.looks.keys().copied().collect());
             return self.play_scene(id);
         }
-        let Some(scene) = self.scenes.iter().find(|s| s.id == id) else { return };
+        let scene = scene.clone();
         for lamp in &mut self.lamps {
             if let Some(look) = scene.looks.get(&lamp.id) {
                 lamp.set_look(look.clone());
@@ -469,31 +532,23 @@ impl Show {
                 scene.on = false;
             }
         }
+        for lamp in &mut self.lamps {
+            if lamps.contains(&lamp.id) {
+                lamp.source = None;
+            }
+        }
     }
 
     pub fn play_scene(&mut self, id: u32) {
-        let seconds = self.fade_seconds;
-        let Some(scene) = self.scenes.iter().find(|s| s.id == id) else { return };
-        for lamp in &mut self.lamps {
-            if let Some(look) = scene.looks.get(&lamp.id) {
-                lamp.fade_to(look.clone(), seconds);
-                // Lamps of one scene start together, so their effect stays in step.
-                lamp.phase = 0.0;
-            }
-        }
         self.mark_on(id);
+        self.show_top_scenes(id, true);
     }
 
-    /// Fades the scene's lamps to dark.
+    /// Fades its lamps to the scene below, or to dark.
     pub fn stop_scene(&mut self, id: u32) {
-        let seconds = self.fade_seconds;
         let Some(scene) = self.scenes.iter_mut().find(|s| s.id == id && s.on) else { return };
         scene.on = false;
-        for lamp in &mut self.lamps {
-            if scene.looks.contains_key(&lamp.id) {
-                lamp.fade_to(Look { brightness: 0.0, ..lamp.look.clone() }, seconds);
-            }
-        }
+        self.show_top_scenes(id, false);
     }
 
     pub fn toggle_scene(&mut self, id: u32) {
@@ -702,30 +757,88 @@ mod tests {
     }
 
     #[test]
-    fn scenes_on_different_lamps_combine_and_toggle_off() {
+    fn small_scenes_sit_on_top_of_big_ones() {
         let mut show = show_with(1, &[Dimmer]);
         let a = show.lamps[0].id;
-        let b = show.add_lamp("B".into(), 2, vec![Dimmer]);
+        show.add_lamp("B".into(), 2, vec![Dimmer]);
+        show.fade_seconds = 0.0;
+        let mut save = |lamps: &[u32], level: f32| {
+            show.lamps.iter_mut().for_each(|l| l.set_brightness(level));
+            show.save_scene(&lamps.iter().copied().collect())
+        };
+        let dim = save(&[], 0.2);
+        let stage = save(&[], 0.4);
+        let one = save(&[a], 1.0);
+        let all: BTreeSet<u32> = show.lamps.iter().map(|l| l.id).collect();
+        show.design_changed(&all);
+        assert!(show.scenes.iter().all(|s| !s.on));
+
+        let play = |show: &mut Show, id| {
+            show.toggle_scene(id);
+            show.tick(0.0);
+            let on: Vec<u32> = show.scenes.iter().filter(|s| s.on).map(|s| s.id).collect();
+            (show.render()[0], show.render()[1], on)
+        };
+        // The order does not matter.
+        assert_eq!(play(&mut show, stage).2, [stage]);
+        assert_eq!(play(&mut show, one), (255, 102, vec![stage, one]));
+        assert_eq!(play(&mut show, stage), (255, 0, vec![one]));
+        assert_eq!(play(&mut show, stage), (255, 102, vec![stage, one]));
+        // Scenes for the same lamps replace each other below the small one.
+        assert_eq!(play(&mut show, dim), (255, 51, vec![dim, one]));
+        // Turning the small one off shows the one below again.
+        assert_eq!(play(&mut show, one), (51, 51, vec![dim]));
+        assert_eq!(play(&mut show, dim), (0, 0, vec![]));
+
+        // On the Design tab a scene shows alone, so it can be changed and saved.
+        play(&mut show, one);
+        show.design_scene(stage);
+        show.tick(0.0);
+        assert_eq!(show.render()[..2], [102, 102]);
+        assert!(!show.scene(one).unwrap().on);
+
+        show.remove_scene(one);
+        assert_eq!(show.save_scene(&BTreeSet::new()), one + 1);
+    }
+
+    #[test]
+    fn a_lamp_returning_to_an_effect_is_in_step() {
+        let mut show = show_with(1, &[Red, Green, Blue]);
+        let a = show.lamps[0].id;
+        show.add_lamp("B".into(), 4, vec![Red, Green, Blue]);
+        let all: BTreeSet<u32> = show.lamps.iter().map(|l| l.id).collect();
         show.fade_seconds = 0.0;
         show.lamps.iter_mut().for_each(|l| l.set_brightness(1.0));
-        let on_a = show.save_scene(&[a].into());
-        let on_b = show.save_scene(&[b].into());
-        let both = show.save_scene(&BTreeSet::new());
-        let on = |show: &Show| show.scenes.iter().map(|s| s.on).collect::<Vec<_>>();
-        assert_eq!(on(&show), [false, false, true]);
-        show.play_scene(on_a);
-        show.play_scene(on_b);
-        assert_eq!(on(&show), [true, true, false]);
-        show.toggle_scene(on_a);
-        show.tick(0.0);
-        assert_eq!(on(&show), [false, true, false]);
-        assert_eq!(show.render()[..2], [0, 255]);
-        show.toggle_scene(both);
-        show.tick(0.0);
-        assert_eq!(on(&show), [false, false, true]);
-        assert_eq!(show.render()[..2], [255, 255]);
-        show.remove_scene(both);
-        assert_eq!(show.save_scene(&BTreeSet::new()), both + 1);
+        let white = show.save_scene(&[a].into());
+        show.set_effect(&all, Some(Kind::ColourFade), 0.5);
+        let fade = show.save_scene(&all);
+        show.play_scene(fade);
+        show.tick(0.3);
+        show.play_scene(white);
+        show.tick(0.4);
+        assert_ne!(show.render()[..3], show.render()[3..6]);
+        show.stop_scene(white);
+        show.tick(0.5);
+        assert_eq!(show.render()[..3], show.render()[3..6]);
+    }
+
+    #[test]
+    fn a_scene_can_have_its_own_fade() {
+        let mut show = show_with(1, &[Dimmer]);
+        show.lamps[0].set_brightness(1.0);
+        let scene = show.save_scene(&BTreeSet::new());
+        show.fade_seconds = 0.0;
+        show.scene_mut(scene).unwrap().fade_seconds = Some(4.0);
+        show = serde_json::from_slice(&show.to_json()).unwrap();
+        show.lamps[0].set_brightness(0.0);
+        show.play_scene(scene);
+        show.tick(2.0);
+        assert_eq!(show.render()[0], 128);
+        show.tick(2.0);
+        assert_eq!(show.render()[0], 255);
+        show.stop_scene(scene);
+        show.tick(1.0);
+        assert_eq!(show.render()[0], 191);
     }
 
     #[test]
