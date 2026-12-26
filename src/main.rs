@@ -1,6 +1,7 @@
 // Without this, Windows opens a console window next to the app.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod effect;
 mod live;
 mod network;
 mod output;
@@ -9,6 +10,7 @@ mod show;
 mod theme;
 
 use eframe::egui::{self, Color32, Sense, Stroke, StrokeKind, vec2};
+use effect::Kind;
 use output::{Shared, Status};
 use show::{DMX_CHANNELS, Lamp, Look, Role, Scene, Show};
 use std::collections::BTreeSet;
@@ -79,6 +81,8 @@ struct App {
     selected: BTreeSet<u32>,
     /// Kept here because white has no hue of its own.
     hue: f32,
+    /// Copied lamp settings, with the channels they fit.
+    copied: Vec<(Vec<Role>, Look)>,
     lamp_form: Option<LampForm>,
     /// Scene being named, and whether its text field already got focus.
     naming: Option<(u32, bool)>,
@@ -127,11 +131,7 @@ fn settings_dir() -> PathBuf {
 }
 
 fn last_project() -> Option<PathBuf> {
-    let settings = settings_dir();
-    // Beamy was called Easy DMX before.
-    let old = settings.with_file_name("Easy DMX");
-    let read = |dir: &Path| std::fs::read_to_string(dir.join("last-project.txt")).ok();
-    let path = read(&settings).or_else(|| read(&old))?;
+    let path = std::fs::read_to_string(settings_dir().join("last-project.txt")).ok()?;
     Some(PathBuf::from(path)).filter(|p| p.exists())
 }
 
@@ -154,6 +154,7 @@ impl App {
             settings: false,
             selected: BTreeSet::new(),
             hue: 0.0,
+            copied: Vec::new(),
             lamp_form: None,
             naming: None,
         }
@@ -215,13 +216,13 @@ impl eframe::App for App {
                     rest.show(ui, |ui| self.patch_tab(ui, show));
                 }
                 Tab::Design => {
-                    side("levels", 104.0).show(ui, |ui| levels(ui, show));
+                    side("levels", 104.0).show(ui, |ui| levels(ui, show, true));
                     side("lamps", 246.0).show(ui, |ui| self.lamp_list(ui, show));
                     side("colour", 280.0).show(ui, |ui| self.colour_panel(ui, show));
                     rest.show(ui, |ui| self.scene_grid(ui, show));
                 }
                 Tab::Live => {
-                    side("levels", 104.0).show(ui, |ui| levels(ui, show));
+                    side("levels", 104.0).show(ui, |ui| levels(ui, show, false));
                     rest.show(ui, |ui| live::show(ui, show, &mut self.arranging, &mut self.naming));
                 }
             }
@@ -452,9 +453,22 @@ fn scene_menu(ui: &mut egui::Ui, show: &mut Show, id: u32, naming: &mut Option<(
     });
 }
 
-/// Master and fade time, next to the scenes they act on.
-fn levels(ui: &mut egui::Ui, show: &mut Show) {
+/// Live mode, master and fade time, next to the scenes they act on.
+fn levels(ui: &mut egui::Ui, show: &mut Show, designing: bool) {
     ui.vertical_centered_justified(|ui| {
+        let live = show.live_mode();
+        ui.scope(|ui| {
+            ui.spacing_mut().button_padding.x = 2.0;
+            let button = egui::Button::new("Live mode").min_size(vec2(0.0, 34.0)).selected(live);
+            let hint = "When on, the Design tab does not change the lamps. Save what you make as a scene, unsaved looks go away when you turn this off.";
+            if ui.add(button).on_hover_text(hint).clicked() {
+                show.set_live_mode(!live);
+            }
+        });
+        ui.add_space(4.0);
+        if live && designing {
+            ui.disable();
+        }
         ui.weak("Master");
         let height = ui.available_height() - 76.0;
         tall_fader(ui, "Master", &mut show.master, height);
@@ -508,6 +522,7 @@ impl App {
         if show.lamps.is_empty() {
             ui.weak("Add your lamps on the Patch tab first.");
         }
+        let mut chips = Vec::new();
         // "LED PAR #1" and "LED PAR #2" form the group "LED PAR".
         let mut groups: Vec<(&str, Vec<(&str, &Lamp)>)> = Vec::new();
         for lamp in &show.lamps {
@@ -531,14 +546,54 @@ impl App {
                         if chip.clicked() && !self.selected.remove(&lamp.id) {
                             self.selected.insert(lamp.id);
                         }
+                        if chip.secondary_clicked() && !selected {
+                            self.selected = [lamp.id].into();
+                        }
+                        chips.push(chip);
                     }
                 });
             }
         });
+        for chip in chips {
+            chip.context_menu(|ui| self.copy_paste(ui, show));
+        }
+    }
+
+    /// Copies the settings of the selected lamps, and pastes them onto lamps of the same type.
+    fn copy_paste(&mut self, ui: &mut egui::Ui, show: &mut Show) {
+        let selected = |l: &&mut Lamp| self.selected.contains(&l.id);
+        let mut lamps: Vec<_> = show.lamps.iter_mut().filter(selected).collect();
+        let copy = ui.add_enabled(!lamps.is_empty(), egui::Button::new("Copy settings"));
+        if copy.clicked() {
+            self.copied = lamps.iter().map(|l| (l.channels.clone(), l.design().clone())).collect();
+        }
+        let fits = lamps.iter().any(|l| self.copied.iter().any(|(channels, _)| *channels == l.channels));
+        let paste = ui
+            .add_enabled(fits, egui::Button::new("Paste settings"))
+            .on_disabled_hover_text("Copy the settings of a lamp of the same type first.");
+        if paste.clicked() {
+            // Of several copied lamps, the first goes to the first of that type, and so on.
+            let mut done: Vec<Vec<Role>> = Vec::new();
+            for lamp in &mut lamps {
+                let looks: Vec<_> = self.copied.iter().filter(|(c, _)| *c == lamp.channels).collect();
+                let n = done.iter().filter(|c| **c == lamp.channels).count();
+                if let Some((_, look)) = looks.get(n % looks.len().max(1)) {
+                    lamp.set_look(look.clone());
+                }
+                done.push(lamp.channels.clone());
+            }
+            show.design_changed(&self.selected);
+        }
     }
 
     fn colour_panel(&mut self, ui: &mut egui::Ui, show: &mut Show) {
         ui.heading("Colour");
+        if show.live_mode() {
+            ui.colored_label(YELLOW, "Live mode: lamps stay as they are");
+        }
+        if !self.selected.is_empty() {
+            ui.horizontal(|ui| self.copy_paste(ui, show));
+        }
         let mut lamps: Vec<&mut Lamp> =
             show.lamps.iter_mut().filter(|l| self.selected.contains(&l.id)).collect();
         if lamps.is_empty() {
@@ -546,12 +601,13 @@ impl App {
             return;
         }
         let mut changed = false;
+        let mut effect = None;
 
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(ui.available_width() - 10.0); // room for the scroll bar
-            let shown = Look { brightness: 1.0, ..lamps[0].look.clone() };
+            let shown = Look { brightness: 1.0, ..lamps[0].design().clone() };
             let full = preview(&lamps[0].channels, &shown);
-            let mut brightness = lamps[0].look.brightness;
+            let mut brightness = lamps[0].design().brightness;
             let text = format!("{:.0} %", brightness * 100.0);
             if fader(ui, "Brightness", &mut brightness, &text, |t| BACKGROUND.lerp_to_gamma(full, t)) {
                 lamps.iter_mut().for_each(|l| l.set_brightness(brightness));
@@ -596,11 +652,42 @@ impl App {
                     for lamp in &mut lamps {
                         lamp.set_rgb(rgb);
                         // Picking a colour on a dark lamp should show that colour.
-                        if lamp.look.brightness == 0.0 {
+                        if lamp.design().brightness == 0.0 {
                             lamp.set_brightness(1.0);
                         }
                     }
                     changed = true;
+                }
+
+                ui.add_space(6.0);
+                ui.weak("Effect");
+                let current = lamps.iter().find(|l| l.has(Role::Red)).and_then(|l| l.design().effect);
+                let mut speed = current.map_or(0.4, |e| e.speed);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                    ui.spacing_mut().button_padding.x = 9.0;
+                    let none = egui::Button::new("No effect").selected(current.is_none());
+                    if ui.add(none).clicked() {
+                        effect = Some((None, speed));
+                    }
+                    for (kind, name, hint) in Kind::ALL {
+                        let on = current.is_some_and(|e| e.kind == kind);
+                        if ui.add(egui::Button::new(name).selected(on)).on_hover_text(hint).clicked() {
+                            effect = Some((Some(kind), speed));
+                        }
+                    }
+                });
+                let text = format!("{:.0} %", speed * 100.0);
+                if current.is_some() && fader(ui, "Effect speed", &mut speed, &text, |_| HOVER) {
+                    lamps.iter_mut().for_each(|l| l.set_effect_speed(speed));
+                    changed = true;
+                }
+                if effect.is_some_and(|(kind, _)| kind.is_some()) {
+                    for lamp in lamps.iter_mut().filter(|l| l.has(Role::Red)) {
+                        if lamp.design().brightness == 0.0 {
+                            lamp.set_brightness(1.0);
+                        }
+                    }
                 }
             }
 
@@ -621,7 +708,7 @@ impl App {
                         if ui.button(name).clicked() {
                             for lamp in lamps.iter_mut().filter(|l| !l.has(Red)) {
                                 lamp.set_only(lit);
-                                if lamp.look.brightness == 0.0 {
+                                if lamp.design().brightness == 0.0 {
                                     lamp.set_brightness(1.0);
                                 }
                             }
@@ -648,14 +735,14 @@ impl App {
                 let find = |l: &Lamp| l.channels.iter().enumerate().position(hits);
                 let mut value = lamps
                     .iter()
-                    .find_map(|l| l.look.values.get(find(l)?).copied())
+                    .find_map(|l| l.design().values.get(find(l)?).copied())
                     .unwrap_or(0.0);
                 let label = match role {
                     Role::Other => format!("Channel {}", index + 1),
                     _ => role.label().to_string(),
                 };
                 let text = format!("{value:.0}");
-                let full = preview(&[role], &Look { brightness: 1.0, values: vec![255.0] });
+                let full = preview(&[role], &Look { brightness: 1.0, values: vec![255.0], effect: None });
                 let mut level = value / 255.0;
                 if fader(ui, &label, &mut level, &text, |t| BACKGROUND.lerp_to_gamma(full, t)) {
                     value = (level * 255.0).round();
@@ -668,8 +755,12 @@ impl App {
                 }
             }
         });
+        if let Some((kind, speed)) = effect {
+            show.set_effect(&self.selected, kind, speed);
+            changed = true;
+        }
         if changed {
-            show.mark_edited(&self.selected);
+            show.design_changed(&self.selected);
         }
     }
 
@@ -699,7 +790,7 @@ impl App {
                         paint_scene(ui, show, scene, rect, &tile);
                     }
                     if tile.clicked() {
-                        show.play_scene(id);
+                        show.design_scene(id);
                         // Selecting its lamps makes the next step, changing it, one click.
                         if let Some(scene) = show.scene(id) {
                             self.selected = scene.looks.keys().copied().collect();
@@ -867,7 +958,7 @@ fn lamp_chip(ui: &mut egui::Ui, lamp: &Lamp, number: &str, selected: bool) -> eg
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, 10.0, fill);
     let light = rect.center_top() + vec2(0.0, 18.0);
-    painter.circle(light, 10.0, preview(&lamp.channels, &lamp.look), Stroke::new(1.5, BACKGROUND));
+    painter.circle(light, 10.0, preview(&lamp.channels, &lamp.design_now()), Stroke::new(1.5, BACKGROUND));
     let font = egui::FontId::proportional(13.0);
     painter.text(rect.center_bottom() - vec2(0.0, 5.0), egui::Align2::CENTER_BOTTOM, number, font, text);
     response.widget_info(|| {
@@ -894,7 +985,12 @@ fn paint_scene(ui: &egui::Ui, show: &Show, scene: &Scene, rect: egui::Rect, resp
     let colours: Vec<Color32> = show
         .lamps
         .iter()
-        .filter_map(|l| scene.looks.get(&l.id).map(|look| preview(&l.channels, look)))
+        .filter_map(|l| {
+            let look = scene.looks.get(&l.id)?;
+            // The colours of an effect, but not its dark moments.
+            let look = Look { brightness: look.brightness, ..look.at(&l.channels, 0.0) };
+            Some(preview(&l.channels, &look))
+        })
         .collect();
     let bar = egui::Rect::from_min_max(rect.left_bottom() + vec2(12.0, -20.0), rect.max - vec2(12.0, 12.0));
     let width = bar.width() / colours.len().max(1) as f32;
