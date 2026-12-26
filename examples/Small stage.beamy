@@ -1,0 +1,1014 @@
+{
+  "lamps": [
+    {
+      "id": 1,
+      "name": "Octagon 20x6W #1",
+      "address": 1,
+      "channels": [
+        "CoolWhite",
+        "WarmWhite",
+        "Amber",
+        "Dimmer"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          255.0,
+          255.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "name": "Octagon 20x6W #2",
+      "address": 5,
+      "channels": [
+        "CoolWhite",
+        "WarmWhite",
+        "Amber",
+        "Dimmer"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          255.0,
+          255.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "Octagon 20x6W #3",
+      "address": 9,
+      "channels": [
+        "CoolWhite",
+        "WarmWhite",
+        "Amber",
+        "Dimmer"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          255.0,
+          255.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "name": "Octagon 20x6W #4",
+      "address": 13,
+      "channels": [
+        "CoolWhite",
+        "WarmWhite",
+        "Amber",
+        "Dimmer"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          255.0,
+          255.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "name": "Octagon 20x6W #5",
+      "address": 17,
+      "channels": [
+        "CoolWhite",
+        "WarmWhite",
+        "Amber",
+        "Dimmer"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          255.0,
+          255.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "name": "Octagon 20x6W #6",
+      "address": 21,
+      "channels": [
+        "CoolWhite",
+        "WarmWhite",
+        "Amber",
+        "Dimmer"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          255.0,
+          255.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "name": "Octagon 20x6W #7",
+      "address": 25,
+      "channels": [
+        "CoolWhite",
+        "WarmWhite",
+        "Amber",
+        "Dimmer"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          255.0,
+          255.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "name": "Octagon 20x6W #8",
+      "address": 29,
+      "channels": [
+        "CoolWhite",
+        "WarmWhite",
+        "Amber",
+        "Dimmer"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          255.0,
+          255.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "name": "LED PAR 200W #1",
+      "address": 33,
+      "channels": [
+        "Dimmer",
+        "Red",
+        "Green",
+        "Blue",
+        "White",
+        "Amber",
+        "Uv",
+        "Strobe",
+        "Other"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          0.0,
+          255.0,
+          255.0,
+          255.0,
+          255.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "name": "LED PAR 200W #2",
+      "address": 42,
+      "channels": [
+        "Dimmer",
+        "Red",
+        "Green",
+        "Blue",
+        "White",
+        "Amber",
+        "Uv",
+        "Strobe",
+        "Other"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          0.0,
+          255.0,
+          255.0,
+          255.0,
+          255.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "name": "LED PAR 200W #3",
+      "address": 51,
+      "channels": [
+        "Dimmer",
+        "Red",
+        "Green",
+        "Blue",
+        "White",
+        "Amber",
+        "Uv",
+        "Strobe",
+        "Other"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          0.0,
+          255.0,
+          255.0,
+          255.0,
+          255.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "name": "LED PAR 200W #4",
+      "address": 60,
+      "channels": [
+        "Dimmer",
+        "Red",
+        "Green",
+        "Blue",
+        "White",
+        "Amber",
+        "Uv",
+        "Strobe",
+        "Other"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          0.0,
+          255.0,
+          255.0,
+          255.0,
+          255.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "name": "LED PAR 200W #5",
+      "address": 69,
+      "channels": [
+        "Dimmer",
+        "Red",
+        "Green",
+        "Blue",
+        "White",
+        "Amber",
+        "Uv",
+        "Strobe",
+        "Other"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          0.0,
+          255.0,
+          255.0,
+          255.0,
+          255.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "name": "LED PAR 200W #6",
+      "address": 78,
+      "channels": [
+        "Dimmer",
+        "Red",
+        "Green",
+        "Blue",
+        "White",
+        "Amber",
+        "Uv",
+        "Strobe",
+        "Other"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          0.0,
+          255.0,
+          255.0,
+          255.0,
+          255.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "name": "LED PAR 200W #7",
+      "address": 87,
+      "channels": [
+        "Dimmer",
+        "Red",
+        "Green",
+        "Blue",
+        "White",
+        "Amber",
+        "Uv",
+        "Strobe",
+        "Other"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          0.0,
+          255.0,
+          255.0,
+          255.0,
+          255.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "name": "LED PAR 200W #8",
+      "address": 96,
+      "channels": [
+        "Dimmer",
+        "Red",
+        "Green",
+        "Blue",
+        "White",
+        "Amber",
+        "Uv",
+        "Strobe",
+        "Other"
+      ],
+      "look": {
+        "brightness": 0.0,
+        "values": [
+          0.0,
+          255.0,
+          255.0,
+          255.0,
+          255.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "id": 1,
+      "name": "Off",
+      "looks": {
+        "1": {
+          "brightness": 0.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "2": {
+          "brightness": 0.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "3": {
+          "brightness": 0.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "4": {
+          "brightness": 0.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "5": {
+          "brightness": 0.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "6": {
+          "brightness": 0.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "7": {
+          "brightness": 0.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "8": {
+          "brightness": 0.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "9": {
+          "brightness": 0.0,
+          "values": [
+            0.0,
+            255.0,
+            255.0,
+            255.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "10": {
+          "brightness": 0.0,
+          "values": [
+            0.0,
+            255.0,
+            255.0,
+            255.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "11": {
+          "brightness": 0.0,
+          "values": [
+            0.0,
+            255.0,
+            255.0,
+            255.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "12": {
+          "brightness": 0.0,
+          "values": [
+            0.0,
+            255.0,
+            255.0,
+            255.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "13": {
+          "brightness": 0.0,
+          "values": [
+            0.0,
+            255.0,
+            255.0,
+            255.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "14": {
+          "brightness": 0.0,
+          "values": [
+            0.0,
+            255.0,
+            255.0,
+            255.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "15": {
+          "brightness": 0.0,
+          "values": [
+            0.0,
+            255.0,
+            255.0,
+            255.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "16": {
+          "brightness": 0.0,
+          "values": [
+            0.0,
+            255.0,
+            255.0,
+            255.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "cell": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Dim",
+      "looks": {
+        "1": {
+          "brightness": 0.3,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "2": {
+          "brightness": 0.3,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "3": {
+          "brightness": 0.3,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "4": {
+          "brightness": 0.3,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "5": {
+          "brightness": 0.3,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "6": {
+          "brightness": 0.3,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "7": {
+          "brightness": 0.3,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "8": {
+          "brightness": 0.3,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "cell": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Stage",
+      "looks": {
+        "1": {
+          "brightness": 1.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "2": {
+          "brightness": 1.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "3": {
+          "brightness": 1.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "4": {
+          "brightness": 1.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "5": {
+          "brightness": 1.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "6": {
+          "brightness": 1.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "7": {
+          "brightness": 1.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        },
+        "8": {
+          "brightness": 1.0,
+          "values": [
+            255.0,
+            255.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "cell": [
+        2,
+        0
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Pink",
+      "looks": {
+        "9": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            255.0,
+            0.0,
+            140.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "10": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            255.0,
+            0.0,
+            140.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "11": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            255.0,
+            0.0,
+            140.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "12": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            255.0,
+            0.0,
+            140.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "13": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            255.0,
+            0.0,
+            140.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "14": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            255.0,
+            0.0,
+            140.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "15": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            255.0,
+            0.0,
+            140.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "16": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            255.0,
+            0.0,
+            140.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "cell": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Light Blue",
+      "looks": {
+        "9": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            0.0,
+            200.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "10": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            0.0,
+            200.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "11": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            0.0,
+            200.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "12": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            0.0,
+            200.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "13": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            0.0,
+            200.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "14": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            0.0,
+            200.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "15": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            0.0,
+            200.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "16": {
+          "brightness": 1.0,
+          "values": [
+            0.0,
+            0.0,
+            200.0,
+            255.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "cell": [
+        2,
+        1
+      ]
+    }
+  ],
+  "master": 1.0,
+  "fade_seconds": 1.0,
+  "port": null,
+  "network": true,
+  "next_id": 17,
+  "next_scene_id": 6
+}

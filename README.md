@@ -1,0 +1,44 @@
+# Beamy
+
+Simple DMX lighting control for one universe. Patch your lamps, design scenes, and play them live.
+
+It works with the **Eurolite USB-DMX512 PRO MK2** interface.
+
+## Install
+
+Download the installer for your system from the [latest release](https://github.com/samuelkolozsvari/Beamy/releases/latest).
+
+- **macOS 11 or later:** open the `.dmg` and drag Beamy to Applications. The app has no Apple certificate, so macOS blocks it the first time. Open it once, then go to System Settings > Privacy & Security and click "Open Anyway".
+- **Windows 10 or later (64-bit):** run the setup `.exe`. If SmartScreen appears, click "More info", then "Run anyway".
+
+## Use
+
+1. **Patch:** add your lamps at the DMX address shown on each lamp. Drag a lamp to move it.
+2. **Design:** select lamps, pick a colour and brightness, and save the look as a scene. A scene controls only the lamps that were selected.
+3. **Live:** click a scene to turn it on, and again to turn it off. "Arrange" lets you move the buttons.
+
+Open and save projects under **Settings**. Changes are saved by themselves. `examples/Small stage.beamy` is a project to try.
+
+## Web control and Companion
+
+**Settings** shows the address of the web control, for example `http://192.168.1.20:8765`. Open it on a phone to switch scenes.
+
+For [Bitfocus Companion](https://bitfocus.io/companion), right-click a scene and choose "Copy Companion address". Add the connection "Generic: HTTP Requests" and give a button the action "GET" with that address.
+
+| Address | What it does |
+| --- | --- |
+| `/scene/<id>/toggle`, `/on`, `/off` | Switches a scene |
+| `/blackout/toggle`, `/on`, `/off` | Switches the blackout |
+| `/scenes` | Lists the scenes and which are on, as JSON |
+
+There is no password. Anyone on the same network can use these addresses. You can turn web control off in Settings.
+
+## Build
+
+You need [Rust](https://rustup.rs).
+
+```sh
+cargo run --release
+```
+
+`packaging/macos.sh` builds the macOS installer. Pushing a tag such as `v1.0.0` builds both installers and publishes a release.

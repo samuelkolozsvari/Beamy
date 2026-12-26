@@ -1,0 +1,587 @@
+//! Lamps, scenes and the maths that turns them into 512 DMX values.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+pub const DMX_CHANNELS: usize = 512;
+
+/// What one DMX channel of a lamp does.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub enum Role {
+    Dimmer,
+    Red,
+    Green,
+    Blue,
+    White,
+    CoolWhite,
+    WarmWhite,
+    Amber,
+    Uv,
+    Strobe,
+    Pan,
+    Tilt,
+    Other,
+}
+
+impl Role {
+    pub const ALL: [Role; 13] = [
+        Role::Dimmer,
+        Role::Red,
+        Role::Green,
+        Role::Blue,
+        Role::White,
+        Role::CoolWhite,
+        Role::WarmWhite,
+        Role::Amber,
+        Role::Uv,
+        Role::Strobe,
+        Role::Pan,
+        Role::Tilt,
+        Role::Other,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Role::Dimmer => "Dimmer",
+            Role::Red => "Red",
+            Role::Green => "Green",
+            Role::Blue => "Blue",
+            Role::White => "White",
+            Role::CoolWhite => "Cool white",
+            Role::WarmWhite => "Warm white",
+            Role::Amber => "Amber / yellow",
+            Role::Uv => "UV",
+            Role::Strobe => "Strobe",
+            Role::Pan => "Pan",
+            Role::Tilt => "Tilt",
+            Role::Other => "Other",
+        }
+    }
+
+    /// Light-emitting channels: these follow brightness when a lamp has no dimmer.
+    pub fn is_light(self) -> bool {
+        use Role::*;
+        matches!(self, Red | Green | Blue | White | CoolWhite | WarmWhite | Amber | Uv)
+    }
+}
+
+/// `brightness` is 0..=1. `values` holds one 0..=255 value per lamp channel.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct Look {
+    pub brightness: f32,
+    pub values: Vec<f32>,
+}
+
+#[derive(Clone)]
+struct Fade {
+    from: Look,
+    to: Look,
+    elapsed: f32,
+    seconds: f32,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Lamp {
+    pub id: u32,
+    pub name: String,
+    /// First DMX channel, counted from 1 like on the lamp's own display.
+    pub address: usize,
+    pub channels: Vec<Role>,
+    pub look: Look,
+    #[serde(skip)]
+    fade: Option<Fade>,
+}
+
+impl Lamp {
+    pub fn last_channel(&self) -> usize {
+        self.address + self.channels.len().max(1) - 1
+    }
+
+    pub fn has(&self, role: Role) -> bool {
+        self.channels.contains(&role)
+    }
+
+    pub fn value(&self, role: Role) -> Option<f32> {
+        let i = self.channels.iter().position(|r| *r == role)?;
+        self.look.values.get(i).copied()
+    }
+
+    /// Sets the colour. White LEDs join in for the white part, amber and UV go off.
+    /// Lamps without red, green and blue keep what they have.
+    pub fn set_rgb(&mut self, [r, g, b]: [u8; 3]) {
+        if !self.has(Role::Red) {
+            return;
+        }
+        self.fade = None;
+        self.look.values.resize(self.channels.len(), 0.0);
+        for (role, value) in self.channels.iter().zip(&mut self.look.values) {
+            *value = match role {
+                Role::Red => r as f32,
+                Role::Green => g as f32,
+                Role::Blue => b as f32,
+                Role::White => r.min(g).min(b) as f32,
+                Role::Amber | Role::Uv => 0.0,
+                _ => continue,
+            };
+        }
+    }
+
+    pub fn set_brightness(&mut self, brightness: f32) {
+        self.fade = None;
+        self.look.brightness = brightness;
+    }
+
+    /// Lights only these channels, for lamps that mix whites.
+    pub fn set_only(&mut self, lit: &[Role]) {
+        self.fade = None;
+        self.look.values.resize(self.channels.len(), 0.0);
+        for (role, value) in self.channels.iter().zip(&mut self.look.values) {
+            if role.is_light() {
+                *value = if lit.contains(role) { 255.0 } else { 0.0 };
+            }
+        }
+    }
+
+    pub fn set_channel(&mut self, index: usize, value: f32) {
+        self.fade = None;
+        self.look.values.resize(self.channels.len(), 0.0);
+        if let Some(v) = self.look.values.get_mut(index) {
+            *v = value;
+        }
+    }
+
+    fn fade_to(&mut self, mut to: Look, seconds: f32) {
+        to.values.resize(self.channels.len(), 0.0);
+        self.look.values.resize(self.channels.len(), 0.0);
+        self.fade = Some(Fade { from: self.look.clone(), to, elapsed: 0.0, seconds });
+    }
+
+    fn tick(&mut self, dt: f32) {
+        let Some(fade) = &mut self.fade else { return };
+        fade.elapsed += dt;
+        let t = if fade.seconds > 0.0 {
+            (fade.elapsed / fade.seconds).min(1.0)
+        } else {
+            1.0
+        };
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        self.look.brightness = mix(fade.from.brightness, fade.to.brightness);
+        for (i, role) in self.channels.iter().enumerate() {
+            self.look.values[i] = match role {
+                // Program and strobe channels have steps, so sliding through them would flicker.
+                Role::Strobe | Role::Other => fade.to.values[i],
+                _ => mix(fade.from.values[i], fade.to.values[i]),
+            };
+        }
+        if t >= 1.0 {
+            self.fade = None;
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Scene {
+    /// Never reused, so Companion buttons keep pointing at the right scene.
+    pub id: u32,
+    pub name: String,
+    /// Only the lamps this scene controls.
+    pub looks: BTreeMap<u32, Look>,
+    /// Column and row of its button on the Live tab.
+    pub cell: (usize, usize),
+    #[serde(skip)]
+    pub on: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Show {
+    pub lamps: Vec<Lamp>,
+    pub scenes: Vec<Scene>,
+    pub master: f32,
+    pub fade_seconds: f32,
+    /// Serial port picked by hand. `None` finds the interface automatically.
+    pub port: Option<String>,
+    /// Lets Companion control scenes over the network.
+    pub network: bool,
+    next_id: u32,
+    next_scene_id: u32,
+    #[serde(skip)]
+    pub blackout: bool,
+}
+
+impl Default for Show {
+    fn default() -> Self {
+        Show {
+            lamps: Vec::new(),
+            scenes: Vec::new(),
+            master: 1.0,
+            fade_seconds: 1.0,
+            port: None,
+            network: true,
+            next_id: 1,
+            next_scene_id: 1,
+            blackout: false,
+        }
+    }
+}
+
+impl Show {
+    pub fn add_lamp(&mut self, name: String, address: usize, channels: Vec<Role>) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut lamp = Lamp {
+            id,
+            name,
+            address,
+            look: Look { brightness: 0.0, values: vec![0.0; channels.len()] },
+            channels,
+            fade: None,
+        };
+        // Colour is ready, so raising brightness is enough to see the lamp.
+        lamp.set_only(&[Role::Red, Role::Green, Role::Blue, Role::White, Role::CoolWhite, Role::WarmWhite]);
+        self.lamps.push(lamp);
+        id
+    }
+
+    pub fn change_lamp(&mut self, id: u32, name: String, address: usize, channels: Vec<Role>) {
+        if let Some(lamp) = self.lamps.iter_mut().find(|l| l.id == id) {
+            lamp.fade = None;
+            lamp.look.values.resize(channels.len(), 0.0);
+            lamp.name = name;
+            lamp.address = address;
+            lamp.channels = channels;
+        }
+    }
+
+    pub fn remove_lamp(&mut self, id: u32) {
+        self.lamps.retain(|l| l.id != id);
+        for scene in &mut self.scenes {
+            scene.looks.remove(&id);
+        }
+    }
+
+    pub fn next_free_address(&self) -> usize {
+        self.lamps.iter().map(|l| l.last_channel() + 1).max().unwrap_or(1).min(DMX_CHANNELS)
+    }
+
+    /// Whether the lamp can sit at this address without leaving DMX or touching another lamp.
+    pub fn can_move(&self, id: u32, address: usize) -> bool {
+        let Some(lamp) = self.lamps.iter().find(|l| l.id == id) else { return false };
+        let last = address + lamp.last_channel() - lamp.address;
+        address >= 1
+            && last <= DMX_CHANNELS
+            && self.lamps.iter().all(|l| l.id == id || l.address > last || l.last_channel() < address)
+    }
+
+    pub fn move_lamp(&mut self, id: u32, address: usize) {
+        if self.can_move(id, address)
+            && let Some(lamp) = self.lamps.iter_mut().find(|l| l.id == id)
+        {
+            lamp.address = address;
+        }
+    }
+
+    pub fn scene(&self, id: u32) -> Option<&Scene> {
+        self.scenes.iter().find(|s| s.id == id)
+    }
+
+    pub fn scene_mut(&mut self, id: u32) -> Option<&mut Scene> {
+        self.scenes.iter_mut().find(|s| s.id == id)
+    }
+
+    /// Saves how the given lamps look now (all lamps if none are given). Returns the scene's id.
+    pub fn save_scene(&mut self, lamps: &BTreeSet<u32>) -> u32 {
+        let id = self.next_scene_id;
+        self.next_scene_id += 1;
+        let looks = self
+            .lamps
+            .iter()
+            .filter(|l| lamps.is_empty() || lamps.contains(&l.id))
+            .map(|l| (l.id, l.look.clone()))
+            .collect();
+        let cell = (0..)
+            .flat_map(|row| (0..5).map(move |column| (column, row)))
+            .find(|cell| self.scenes.iter().all(|s| s.cell != *cell))
+            .expect("rows never run out");
+        self.scenes.push(Scene { id, name: format!("Scene {id}"), looks, cell, on: false });
+        self.mark_on(id);
+        id
+    }
+
+    /// Stores the current look of the lamps the scene already controls.
+    pub fn update_scene(&mut self, id: u32) {
+        let lamps = &self.lamps;
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == id) else { return };
+        for (lamp_id, look) in &mut scene.looks {
+            if let Some(lamp) = lamps.iter().find(|l| l.id == *lamp_id) {
+                *look = lamp.look.clone();
+            }
+        }
+        self.mark_on(id);
+    }
+
+    pub fn remove_scene(&mut self, id: u32) {
+        self.scenes.retain(|s| s.id != id);
+    }
+
+    /// Turns one scene on and every scene that shares a lamp with it off.
+    fn mark_on(&mut self, id: u32) {
+        let Some(lamps) = self.scene(id).map(|s| s.looks.keys().copied().collect()) else { return };
+        self.mark_edited(&lamps);
+        if let Some(scene) = self.scene_mut(id) {
+            scene.on = true;
+        }
+    }
+
+    /// Scenes stop counting as on once one of their lamps shows something else.
+    pub fn mark_edited(&mut self, lamps: &BTreeSet<u32>) {
+        for scene in &mut self.scenes {
+            if scene.looks.keys().any(|id| lamps.contains(id)) {
+                scene.on = false;
+            }
+        }
+    }
+
+    pub fn play_scene(&mut self, id: u32) {
+        let seconds = self.fade_seconds;
+        let Some(scene) = self.scenes.iter().find(|s| s.id == id) else { return };
+        for lamp in &mut self.lamps {
+            if let Some(look) = scene.looks.get(&lamp.id) {
+                lamp.fade_to(look.clone(), seconds);
+            }
+        }
+        self.mark_on(id);
+    }
+
+    /// Fades the scene's lamps to dark.
+    pub fn stop_scene(&mut self, id: u32) {
+        let seconds = self.fade_seconds;
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == id && s.on) else { return };
+        scene.on = false;
+        for lamp in &mut self.lamps {
+            if scene.looks.contains_key(&lamp.id) {
+                lamp.fade_to(Look { brightness: 0.0, ..lamp.look.clone() }, seconds);
+            }
+        }
+    }
+
+    pub fn toggle_scene(&mut self, id: u32) {
+        if self.scene(id).is_some_and(|s| s.on) {
+            self.stop_scene(id);
+        } else {
+            self.play_scene(id);
+        }
+    }
+
+    pub fn tick(&mut self, dt: f32) {
+        self.lamps.iter_mut().for_each(|l| l.tick(dt));
+    }
+
+    pub fn render(&self) -> [u8; DMX_CHANNELS] {
+        let mut out = [0; DMX_CHANNELS];
+        let master = if self.blackout { 0.0 } else { self.master };
+        for lamp in &self.lamps {
+            let level = lamp.look.brightness * master;
+            let has_dimmer = lamp.has(Role::Dimmer);
+            for (i, role) in lamp.channels.iter().enumerate() {
+                let value = lamp.look.values.get(i).copied().unwrap_or(0.0);
+                let value = match role {
+                    Role::Dimmer => 255.0 * level,
+                    r if r.is_light() && !has_dimmer => value * level,
+                    _ => value,
+                };
+                if let Some(slot) = (lamp.address + i).checked_sub(1).and_then(|c| out.get_mut(c)) {
+                    *slot = value.round() as u8;
+                }
+            }
+        }
+        out
+    }
+
+    pub fn read(path: &Path) -> Result<Show, String> {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    }
+
+    /// Returns the saved show, plus a message for the user when it could not be read.
+    pub fn load(path: &Path) -> (Show, Option<String>) {
+        if !path.exists() {
+            return (Show::default(), None);
+        }
+        let error = match Show::read(path) {
+            Ok(show) => return (show, None),
+            Err(e) => e,
+        };
+        // Autosave would overwrite the unreadable file, so move it aside first.
+        let backup = path.with_extension("broken.json");
+        let kept = match std::fs::rename(path, &backup) {
+            Ok(()) => format!("It was kept as {}", backup.display()),
+            Err(e) => format!("It could not be backed up: {e}"),
+        };
+        (Show::default(), Some(format!("Your saved show could not be read ({error}). {kept}")))
+    }
+
+    pub fn to_json(&self) -> Vec<u8> {
+        serde_json::to_vec_pretty(self).expect("show is always valid JSON")
+    }
+}
+
+/// Writes to a temporary file first, so a crash never leaves half a show behind.
+pub fn write_file(path: &Path, json: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, json)?;
+    std::fs::rename(tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Role::*;
+
+    fn show_with(address: usize, channels: &[Role]) -> Show {
+        let mut show = Show::default();
+        show.add_lamp("A".into(), address, channels.to_vec());
+        show
+    }
+
+    #[test]
+    fn dimmer_lamp_keeps_colour_and_dims_on_its_dimmer() {
+        let mut show = show_with(10, &[Dimmer, Red, Green, Blue]);
+        show.lamps[0].set_rgb([255, 100, 0]);
+        show.lamps[0].set_brightness(0.5);
+        assert_eq!(show.render()[9..13], [128, 255, 100, 0]);
+        assert_eq!(show.render()[8], 0);
+    }
+
+    #[test]
+    fn lamp_without_dimmer_dims_its_colours() {
+        let mut show = show_with(1, &[Red, Green, Blue, White]);
+        show.lamps[0].set_brightness(1.0);
+        show.master = 0.5;
+        assert_eq!(show.render()[..4], [128; 4]);
+    }
+
+    #[test]
+    fn blackout_kills_light_but_not_position() {
+        let mut show = show_with(1, &[Dimmer, Pan]);
+        show.lamps[0].set_brightness(1.0);
+        show.lamps[0].set_channel(1, 77.0);
+        show.blackout = true;
+        assert_eq!(show.render()[..2], [0, 77]);
+    }
+
+    #[test]
+    fn scene_fades_then_lands_exactly_and_strobe_jumps() {
+        let mut show = show_with(1, &[Dimmer, Red, Strobe]);
+        show.lamps[0].set_brightness(1.0);
+        show.lamps[0].set_channel(2, 200.0);
+        let scene = show.save_scene(&BTreeSet::new());
+        show.lamps[0].set_brightness(0.0);
+        show.lamps[0].set_channel(2, 0.0);
+        show.fade_seconds = 2.0;
+        show.play_scene(scene);
+        show.tick(1.0);
+        assert_eq!(show.render()[..3], [128, 255, 200]);
+        show.tick(1.5);
+        assert_eq!(show.render()[..3], [255, 255, 200]);
+        assert!(show.lamps[0].fade.is_none());
+    }
+
+    #[test]
+    fn zero_fade_is_instant_and_changed_lamps_do_not_panic() {
+        let mut show = show_with(1, &[Red]);
+        show.lamps[0].set_brightness(1.0);
+        let scene = show.save_scene(&BTreeSet::new());
+        let id = show.lamps[0].id;
+        show.change_lamp(id, "A".into(), 512, vec![Red, Green, Blue]);
+        show.fade_seconds = 0.0;
+        show.play_scene(scene);
+        show.tick(0.0);
+        assert_eq!(show.render()[511], 255);
+    }
+
+    #[test]
+    fn scenes_on_different_lamps_combine_and_toggle_off() {
+        let mut show = show_with(1, &[Dimmer]);
+        let a = show.lamps[0].id;
+        let b = show.add_lamp("B".into(), 2, vec![Dimmer]);
+        show.fade_seconds = 0.0;
+        show.lamps.iter_mut().for_each(|l| l.set_brightness(1.0));
+        let on_a = show.save_scene(&[a].into());
+        let on_b = show.save_scene(&[b].into());
+        let both = show.save_scene(&BTreeSet::new());
+        let on = |show: &Show| show.scenes.iter().map(|s| s.on).collect::<Vec<_>>();
+        assert_eq!(on(&show), [false, false, true]);
+        show.play_scene(on_a);
+        show.play_scene(on_b);
+        assert_eq!(on(&show), [true, true, false]);
+        show.toggle_scene(on_a);
+        show.tick(0.0);
+        assert_eq!(on(&show), [false, true, false]);
+        assert_eq!(show.render()[..2], [0, 255]);
+        show.toggle_scene(both);
+        show.tick(0.0);
+        assert_eq!(on(&show), [false, false, true]);
+        assert_eq!(show.render()[..2], [255, 255]);
+        show.remove_scene(both);
+        assert_eq!(show.save_scene(&BTreeSet::new()), both + 1);
+    }
+
+    #[test]
+    fn lamps_move_only_to_free_addresses() {
+        let mut show = show_with(1, &[Red, Green, Blue]);
+        let a = show.lamps[0].id;
+        show.add_lamp("B".into(), 10, vec![Dimmer]);
+        show.move_lamp(a, 8);
+        assert_eq!(show.lamps[0].address, 1);
+        show.move_lamp(a, 511);
+        assert_eq!(show.lamps[0].address, 1);
+        show.move_lamp(a, 7);
+        assert_eq!(show.lamps[0].address, 7);
+    }
+
+    #[test]
+    fn example_project_loads_with_the_right_patch() {
+        let mut show: Show = serde_json::from_str(include_str!("../examples/Small stage.beamy")).unwrap();
+        let patch: Vec<_> = show.lamps.iter().map(|l| (l.address, l.last_channel())).collect();
+        assert_eq!(
+            patch,
+            [
+                (1, 4), (5, 8), (9, 12), (13, 16), (17, 20), (21, 24), (25, 28), (29, 32),
+                (33, 41), (42, 50), (51, 59), (60, 68), (69, 77), (78, 86), (87, 95), (96, 104),
+            ]
+        );
+        // Stage and Pink run together: warm and cool white up front, pink from the PARs.
+        show.fade_seconds = 0.0;
+        for name in ["Stage", "Pink"] {
+            let id = show.scenes.iter().find(|s| s.name == name).unwrap().id;
+            show.toggle_scene(id);
+        }
+        show.tick(0.0);
+        assert_eq!(show.render()[..4], [255, 255, 0, 255]);
+        assert_eq!(show.render()[32..41], [255, 255, 0, 140, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn show_survives_disk_and_broken_file_is_kept() {
+        let dir = std::env::temp_dir().join(format!("beamy-test-{}", std::process::id()));
+        let path = dir.join("show.json");
+        let mut show = show_with(5, &[Red, Green, Blue]);
+        show.lamps[0].set_brightness(1.0);
+        show.save_scene(&BTreeSet::new());
+        write_file(&path, &show.to_json()).unwrap();
+        let (loaded, error) = Show::load(&path);
+        assert!(error.is_none());
+        assert_eq!(loaded.render(), show.render());
+        assert_eq!(loaded.scenes[0].looks, show.scenes[0].looks);
+
+        std::fs::write(&path, "{ nope").unwrap();
+        let (loaded, error) = Show::load(&path);
+        assert!(loaded.lamps.is_empty() && error.is_some());
+        assert_eq!(std::fs::read(dir.join("show.broken.json")).unwrap(), b"{ nope");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

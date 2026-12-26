@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beamy</title>
+<style>
+  body { margin: 0; padding: 16px; background: #060b18; color: #d6e0f2; font: 18px system-ui, sans-serif; }
+  #scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  button { min-height: 72px; padding: 12px; border: 0; border-radius: 12px; background: #18284c; color: inherit; font: inherit; }
+  button[aria-pressed=true] { background: #2c5cbe; }
+  #blackout { width: 100%; margin-top: 20px; }
+  #blackout[aria-pressed=true] { background: #be323a; }
+</style>
+<div id="scenes"></div>
+<button id="blackout">Blackout</button>
+<p id="error" role="status"></p>
+<script>
+  const scenes = document.getElementById("scenes");
+  const blackout = document.getElementById("blackout");
+  const error = document.getElementById("error");
+  const toggle = path => fetch(path + "/toggle", { method: "POST" }).then(refresh, lost);
+  const lost = () => error.textContent = "No connection to Beamy.";
+  blackout.onclick = () => toggle("/blackout");
+
+  function refresh() {
+    return fetch("/scenes").then(r => r.json()).then(show => {
+      error.textContent = "";
+      blackout.setAttribute("aria-pressed", show.blackout);
+      // Buttons are reused, so a tap is never lost to a redraw.
+      while (scenes.children.length > show.scenes.length) scenes.lastChild.remove();
+      show.scenes.forEach((scene, i) => {
+        const button = scenes.children[i] || scenes.appendChild(document.createElement("button"));
+        button.textContent = scene.name;
+        button.setAttribute("aria-pressed", scene.on);
+        button.onclick = () => toggle("/scene/" + scene.id);
+      });
+    }).catch(lost);
+  }
+  refresh();
+  setInterval(refresh, 1000);
+</script>
+</html>
