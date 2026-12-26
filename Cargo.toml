@@ -1,6 +1,6 @@
 [package]
 name = "beamy"
-version = "1.1.1"
+version = "1.2.0"
 description = "Simple DMX lighting control with scenes"
 edition = "2024"
 

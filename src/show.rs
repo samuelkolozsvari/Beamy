@@ -1052,6 +1052,36 @@ mod tests {
     }
 
     #[test]
+    fn a_scene_keeps_the_brightness_of_each_lamp() {
+        let mut show = show_with(1, &[Dimmer, Red, Green, Blue]);
+        show.add_lamp("B".into(), 5, vec![Dimmer, Red, Green, Blue]);
+        show.add_lamp("No dimmer".into(), 9, vec![Red, Green, Blue]);
+        let all: BTreeSet<u32> = show.lamps.iter().map(|l| l.id).collect();
+        for (lamp, level) in show.lamps.iter_mut().zip([0.2, 0.8, 0.4]) {
+            lamp.set_rgb([255, 0, 0]);
+            lamp.set_brightness(level);
+        }
+        let scene = show.save_scene(&all);
+        show = Show::parse(&show.to_json()).unwrap();
+
+        // Every lamp shows something else before the scene is played.
+        let play = |show: &mut Show| {
+            for lamp in &mut show.lamps {
+                lamp.set_rgb([0, 0, 255]);
+                lamp.set_brightness(0.5);
+            }
+            show.design_changed(&all);
+            show.play_scene(scene);
+            show.tick(show.fade_seconds);
+            show.render()[..11].to_vec()
+        };
+        assert_eq!(play(&mut show), [51, 255, 0, 0, 204, 255, 0, 0, 102, 0, 0]);
+        show.lamps[1].set_brightness(1.0);
+        show.update_scene(scene);
+        assert_eq!(play(&mut show), [51, 255, 0, 0, 255, 255, 0, 0, 102, 0, 0]);
+    }
+
+    #[test]
     fn lamps_move_only_to_free_addresses() {
         let mut show = show_with(1, &[Red, Green, Blue]);
         let a = show.lamps[0].id;

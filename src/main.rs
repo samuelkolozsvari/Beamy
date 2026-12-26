@@ -19,7 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use theme::*;
 
-const SWATCHES: [(&str, [u8; 3]); 12] = [
+/// What the lamps get. `screen` gives the colour to paint for it.
+const SWATCHES: [(&str, [u8; 3]); 18] = [
     ("White", [255, 255, 255]),
     ("Warm white", [255, 150, 50]),
     ("Red", [255, 0, 0]),
@@ -32,6 +33,12 @@ const SWATCHES: [(&str, [u8; 3]); 12] = [
     ("Blue", [0, 0, 255]),
     ("Purple", [130, 0, 255]),
     ("Pink", [255, 0, 140]),
+    ("Amber", [255, 110, 0]),
+    ("Salmon", [255, 60, 25]),
+    ("Rose", [255, 50, 90]),
+    ("Magenta", [255, 0, 255]),
+    ("Lavender", [140, 80, 255]),
+    ("Sky", [80, 180, 255]),
 ];
 
 const LAMP_TYPES: [(&str, &[Role]); 9] = {
@@ -79,8 +86,10 @@ struct App {
     arranging: bool,
     settings: bool,
     selected: BTreeSet<u32>,
-    /// Kept here because white has no hue of its own.
+    /// Where the colour field's knob is. Kept because white has no hue of its own, and close
+    /// positions can give the lamp the same colour.
     hue: f32,
+    strength: f32,
     /// Copied lamp settings, with the channels they fit.
     copied: Vec<(Vec<Role>, Look)>,
     lamp_form: Option<LampForm>,
@@ -181,6 +190,7 @@ impl App {
             settings: false,
             selected: BTreeSet::new(),
             hue: 0.0,
+            strength: 0.0,
             copied: Vec::new(),
             lamp_form: None,
             naming: None,
@@ -245,7 +255,7 @@ impl eframe::App for App {
                 Tab::Design => {
                     side("levels", 104.0).show(ui, |ui| levels(ui, show, true));
                     side("lamps", 246.0).show(ui, |ui| self.lamp_list(ui, show));
-                    side("colour", 280.0).show(ui, |ui| self.colour_panel(ui, show));
+                    side("colour", 304.0).show(ui, |ui| self.colour_panel(ui, show));
                     rest.show(ui, |ui| self.scene_grid(ui, show));
                 }
                 Tab::Live => {
@@ -529,8 +539,7 @@ fn preview(channels: &[Role], look: &Look) -> Color32 {
             *total += part * value;
         }
     }
-    let [r, g, b] = rgb.map(|c| (c.min(255.0) * look.brightness) as u8);
-    Color32::from_rgb(r, g, b)
+    screen(rgb.map(|c| c.min(255.0) * look.brightness))
 }
 
 impl App {
@@ -635,10 +644,37 @@ impl App {
             let shown = Look { brightness: 1.0, ..lamps[0].design().clone() };
             let full = preview(&lamps[0].channels, &shown);
             let mut brightness = lamps[0].design().brightness;
-            let text = format!("{:.0} %", brightness * 100.0);
-            if fader(ui, "Brightness", &mut brightness, &text, |t| BACKGROUND.lerp_to_gamma(full, t)) {
+            if fader(ui, "Brightness", &mut brightness, 100.0, " %", |t| BACKGROUND.lerp_to_gamma(full, t)) {
                 lamps.iter_mut().for_each(|l| l.set_brightness(brightness));
                 changed = true;
+            }
+            if lamps.len() > 1 {
+                egui::CollapsingHeader::new("Brightness of each lamp").default_open(true).show(ui, |ui| {
+                    // Lamps without a number form a group of their own.
+                    let parts = |l: &Lamp| match l.name.split_once(" #") {
+                        Some((group, number)) => (group.to_string(), number.to_string()),
+                        None => (l.name.clone(), String::new()),
+                    };
+                    for group in lamps.chunk_by_mut(|a, b| parts(a).0 == parts(b).0) {
+                        ui.weak(parts(group[0]).0);
+                        egui::Grid::new(group[0].id).spacing([10.0, 4.0]).show(ui, |ui| {
+                            for (i, lamp) in group.iter_mut().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    ui.label(parts(lamp).1);
+                                    let mut brightness = lamp.design().brightness;
+                                    if percent(ui, &lamp.name, &mut brightness) {
+                                        lamp.set_brightness(brightness);
+                                        changed = true;
+                                    }
+                                });
+                                if i % 3 == 2 {
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                    }
+                });
             }
 
             let coloured = lamps.iter().find(|l| l.has(Role::Red));
@@ -658,23 +694,28 @@ impl App {
                     }
                 });
                 ui.add_space(6.0);
-                let colour = |h: f32, s: f32| egui::ecolor::Hsva::new(h, s, 1.0, 1.0).to_srgb();
-                let paint = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
-                let now = egui::ecolor::Hsva::from_srgb(current);
-                if now.s > 0.01 {
-                    self.hue = now.h;
+                if lamp_colour(self.hue, self.strength) != current {
+                    let (hue, strength) = hue_strength(current);
+                    self.strength = strength;
+                    if strength > 0.0 {
+                        self.hue = hue;
+                    }
                 }
-                // The top end is red again, which would throw the knob back to the start.
-                let mut hue = self.hue;
-                if fader(ui, "Colour", &mut hue, "", |h| paint(colour(h, 1.0))) {
-                    self.hue = hue.min(0.995);
-                    picked = Some(colour(self.hue, if now.s > 0.01 { now.s } else { 1.0 }));
+                if colour_field(ui, "Colour", &mut self.hue, &mut self.strength) {
+                    picked = Some(lamp_colour(self.hue, self.strength));
                 }
-                let mut strength = now.s;
-                let text = format!("{:.0} %", strength * 100.0);
-                if fader(ui, "Colour strength", &mut strength, &text, |s| paint(colour(self.hue, s))) {
-                    picked = Some(colour(self.hue, strength));
-                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let mut typed = current;
+                    for (name, value) in ["Red", "Green", "Blue"].into_iter().zip(&mut typed) {
+                        let label = ui.weak(name);
+                        // Only the finished number, or typing 255 would flash 2 and 25 first.
+                        ui.add(egui::DragValue::new(value).update_while_editing(false)).labelled_by(label.id);
+                    }
+                    if typed != current {
+                        picked = Some(typed);
+                    }
+                });
                 if let Some(rgb) = picked {
                     for lamp in &mut lamps {
                         lamp.set_rgb(rgb);
@@ -704,8 +745,7 @@ impl App {
                         }
                     }
                 });
-                let text = format!("{:.0} %", speed * 100.0);
-                if current.is_some() && fader(ui, "Effect speed", &mut speed, &text, |_| HOVER) {
+                if current.is_some() && fader(ui, "Effect speed", &mut speed, 100.0, " %", |_| HOVER) {
                     lamps.iter_mut().for_each(|l| l.set_effect_speed(speed));
                     changed = true;
                 }
@@ -768,10 +808,9 @@ impl App {
                     Role::Other => format!("Channel {}", index + 1),
                     _ => role.label().to_string(),
                 };
-                let text = format!("{value:.0}");
                 let full = preview(&[role], &Look { brightness: 1.0, values: vec![255.0], effect: None });
                 let mut level = value / 255.0;
-                if fader(ui, &label, &mut level, &text, |t| BACKGROUND.lerp_to_gamma(full, t)) {
+                if fader(ui, &label, &mut level, 255.0, "", |t| BACKGROUND.lerp_to_gamma(full, t)) {
                     value = (level * 255.0).round();
                     for lamp in &mut lamps {
                         if let Some(i) = find(lamp) {
@@ -994,10 +1033,10 @@ impl App {
     }
 }
 
-fn swatch(ui: &mut egui::Ui, name: &str, [r, g, b]: [u8; 3], current: bool) -> egui::Response {
+fn swatch(ui: &mut egui::Ui, name: &str, lamp: [u8; 3], current: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
     let radius = if response.hovered() { 16.0 } else { 14.0 };
-    ui.painter().circle_filled(rect.center(), radius, Color32::from_rgb(r, g, b));
+    ui.painter().circle_filled(rect.center(), radius, screen(lamp.map(f32::from)));
     if current || response.has_focus() {
         ui.painter().circle_stroke(rect.center(), 16.5, Stroke::new(2.0, TEXT));
     }

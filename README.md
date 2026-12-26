@@ -21,6 +21,8 @@ Download the installer for your system from the [latest release](https://github.
 - **Priority:** when scenes that are on share a lamp, it shows the one with the highest priority. The other stays on and takes over when that one goes off. With the same priority, the scene with fewer lamps wins, then the latest. Right-click a scene and choose "Edit scene..." to change it.
 - **Fade:** the time on the left counts for all scenes. Right-click a scene and choose "Edit scene..." to give it its own.
 - **Live mode** (top left on Design and Live) keeps your design work off the lamps. You can still make, load and save scenes on Design. The lamps only show what you play on Live, on your phone or with Companion.
+- **Different lamps in one scene:** select several lamps and set each one under "Brightness of each lamp". The Brightness fader on top sets them all to the same level.
+- **Exact values:** click a number to type it: brightness, master, or red, green and blue from 0 to 255.
 - **Effects** for colour lamps are on Design: Rainbow, Colour fade, Pulse, Wave, Chase, Sparkle and Fire. They are saved with the scene.
 - **Copy settings** and **Paste settings** move a look between lamps of the same type. They are also in the right-click menu of a lamp.
 
