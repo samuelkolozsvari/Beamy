@@ -88,7 +88,22 @@ struct App {
     naming: Option<(u32, bool)>,
 }
 
+/// A sleeping PC would leave the stage without control in the middle of a show.
+#[cfg(windows)]
+fn keep_awake() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetThreadExecutionState(flags: u32) -> u32;
+    }
+    const CONTINUOUS: u32 = 0x8000_0000;
+    const SYSTEM_REQUIRED: u32 = 1;
+    // SAFETY: takes and returns plain numbers. Windows undoes it when the app closes.
+    unsafe { SetThreadExecutionState(CONTINUOUS | SYSTEM_REQUIRED) };
+}
+
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    keep_awake();
     let file = std::env::args_os().nth(1).map(PathBuf::from).or_else(last_project);
     let file = file.unwrap_or_else(|| settings_dir().join("My show.beamy"));
     let (show, notice) = Show::load(&file);

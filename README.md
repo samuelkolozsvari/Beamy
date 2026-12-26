@@ -9,7 +9,7 @@ It works with the **Eurolite USB-DMX512 PRO MK2** interface.
 Download the installer for your system from the [latest release](https://github.com/samuelkolozsvari/Beamy/releases/latest).
 
 - **macOS 11 or later:** open the `.dmg` and drag Beamy to Applications. The app has no Apple certificate, so macOS blocks it the first time. Open it once, then go to System Settings > Privacy & Security and click "Open Anyway".
-- **Windows 10 or later (64-bit):** run the setup `.exe`. If SmartScreen appears, click "More info", then "Run anyway".
+- **Windows 10 or later (64-bit):** run the setup `.exe`. If SmartScreen appears, click "More info", then "Run anyway". When Windows Firewall asks, allow private networks, so phones and Companion can reach Beamy. Windows normally installs the driver of the USB interface by itself. If Beamy shows "No interface", install the [FTDI VCP driver](https://ftdichip.com/drivers/vcp-drivers/).
 
 ## Use
 

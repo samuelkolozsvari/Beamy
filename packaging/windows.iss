@@ -13,12 +13,19 @@ OutputDir=..\dist
 OutputBaseFilename=Beamy-{#Version}-Windows-Setup
 UninstallDisplayIcon={app}\beamy.exe
 WizardStyle=modern
+SetupIconFile=icon.ico
+VersionInfoVersion={#Version}
+CloseApplications=yes
+
+[Tasks]
+Name: "desktop"; Description: "Create a desktop shortcut"
 
 [Files]
 Source: "..\target\release\beamy.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Beamy"; Filename: "{app}\beamy.exe"
+Name: "{autodesktop}\Beamy"; Filename: "{app}\beamy.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\beamy.exe"; Description: "Start Beamy"; Flags: nowait postinstall skipifsilent
